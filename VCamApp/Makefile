@@ -21,10 +21,11 @@ WamBamVCam_FILES = main.m \
                    ../Shared/VCamDiagnostics.c \
                    ../Shared/VCamConfig.m \
                    ../Shared/VCamHUDBridge.m \
-                   ../Shared/VCamBootGuard.m
+                   ../Shared/VCamBootGuard.m \
+                   ../Shared/VCamLicense.m
 
 WamBamVCam_FRAMEWORKS = UIKit Foundation AVFoundation CoreMedia CoreVideo \
-                        PhotosUI Photos UniformTypeIdentifiers CoreGraphics
+                        PhotosUI Photos UniformTypeIdentifiers CoreGraphics Security
 
 WamBamVCam_CFLAGS  = -fobjc-arc \
                      -I$(THEOS_PROJECT_DIR)/../Shared \

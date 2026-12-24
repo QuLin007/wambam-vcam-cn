@@ -8,6 +8,7 @@
 #import "../Shared/VCamBootGuard.h"
 #import "../Shared/VCamTypes.h"
 #import "../Shared/VCamPaths.h"
+#import "../Shared/VCamLicense.h"
 
 #import <PhotosUI/PhotosUI.h>
 #import <AVFoundation/AVFoundation.h>
@@ -285,6 +286,38 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
     __weak typeof(self) weakSelf = self;
 
     NSMutableArray<VCamSection *> *s = [NSMutableArray array];
+
+    // ---- Licence ------------------------------------------------------
+    NSString *licCode = [[VCamConfig shared] stringForKey:@kVCamPrefLicenseCode];
+    NSString *licProblem = VCamVerifyLicense(licCode);
+    BOOL licensed = (licProblem == nil);
+    NSString *licState;
+    if (licensed) {
+        licState = VCamLicenseIsPermanent(licCode)
+            ? @"已授权（永久）"
+            : [NSString stringWithFormat:@"已授权（到 %@）", VCamLicenseExpiryDate(licCode)];
+    } else if (licCode.length) {
+        licState = [NSString stringWithFormat:@"无效：%@", licProblem];
+    } else {
+        licState = @"未授权";
+    }
+    NSString *licFooter = licensed
+        ? @"授权已生效，感谢支持。"
+        : @"未授权时不会替换摄像头画面（App 看到的是真实摄像头）。把上面的设备码发给卖家换取授权码，再点「输入授权码」激活。";
+    [s addObject:[VCamSection header:@"授权" footer:licFooter rows:@[
+        [VCamRow valueRow:@"授权状态" value:^NSString * { return licState; }],
+        [VCamRow disclosureRow:@"设备码（点按复制）"
+                         value:^NSString * { return VCamDeviceCode(); }
+                        action:^{
+            NSString *dev = VCamDeviceCode();
+            UIPasteboard.generalPasteboard.string = dev;
+            [weakSelf alert:@"已复制设备码"
+                    message:[NSString stringWithFormat:@"设备码 %@ 已复制，发给卖家获取授权码。", dev]];
+        }],
+        [VCamRow disclosureRow:@"输入授权码"
+                         value:^NSString * { return licensed ? @"已激活" : @"点击输入"; }
+                        action:^{ [weakSelf promptForLicense]; }],
+    ]]];
 
     // ---- Master -------------------------------------------------------
     [s addObject:[VCamSection
@@ -571,6 +604,34 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
 
     self.sections = s;
     [self.tableView reloadData];
+}
+
+- (void)promptForLicense {
+    UIAlertController *a = [UIAlertController
+        alertControllerWithTitle:@"输入授权码"
+                         message:@"粘贴卖家给你的授权码（以 VCAM1. 开头）"
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+        tf.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+        tf.placeholder = @"VCAM1.XXXXXXXXXXXXXXXX.PERM.…";
+        tf.text = [[VCamConfig shared] stringForKey:@kVCamPrefLicenseCode] ?: @"";
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"激活" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *code = a.textFields.firstObject.text ?: @"";
+        NSString *why = nil;
+        if (VCamActivateLicense(code, &why)) {
+            [weakSelf rebuildSections];
+            [weakSelf alert:@"授权成功" message:@"已激活，虚拟摄像头可以用了。"];
+        } else {
+            [weakSelf alert:@"授权失败" message:why ?: @"授权码无效"];
+        }
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
 }
 
 // -- Media import --------------------------------------------------------

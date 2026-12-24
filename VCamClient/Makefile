@@ -16,9 +16,10 @@ WBFCVCamClient_FILES      = VCamClient.x \
                              ../Shared/VCamSharedState.c \
                              ../Shared/VCamPaths.m \
                              ../Shared/VCamDiagnostics.c \
-                             ../Shared/VCamConfig.m
+                             ../Shared/VCamConfig.m \
+                             ../Shared/VCamLicense.m
 
-WBFCVCamClient_FRAMEWORKS = Foundation AVFoundation UIKit CoreGraphics AudioToolbox CoreMedia
+WBFCVCamClient_FRAMEWORKS = Foundation AVFoundation UIKit CoreGraphics AudioToolbox CoreMedia Security
 WBFCVCamClient_CFLAGS     = -fobjc-arc -I$(THEOS_PROJECT_DIR)/../Shared
 WBFCVCamClient_LDFLAGS    = -undefined dynamic_lookup
 WBFCVCamClient_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries

@@ -21,6 +21,7 @@
 #import "VCamAudioEngine.h"
 #import "VCamMediaSource.h"
 #import "VCamTypes.h"
+#import "VCamLicense.h"
 #import <AVFoundation/AVFoundation.h>
 #include <os/lock.h>
 #include <stdatomic.h>
@@ -93,6 +94,7 @@ static const size_t kVCamAudioRingMaxBytes = 2 * 1024 * 1024;
                                       mode:(VCamAudioMode)mode
                                      muted:(BOOL)muted {
     if (!original) return NULL;
+    if (!VCamLicenseOK()) return NULL;   // unlicensed: pass the real microphone
 
     // Microphone, unmuted: the one mode that passes the real audio through.
     if (mode == VCamAudioMicrophone && !muted) return NULL;

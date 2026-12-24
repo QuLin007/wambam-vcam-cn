@@ -92,6 +92,7 @@ static inline os_log_t vcam_log(void) {
 #define kVCamPrefHUDEnabled     "hudEnabled"
 #define kVCamPrefPerAppEnabled  "perAppEnabled"
 #define kVCamPrefPerAppList     "perAppList"
+#define kVCamPrefLicenseCode    "licenseCode"
 #define kVCamPrefZoom           "zoom"
 #define kVCamPrefPanX           "panX"
 #define kVCamPrefPanY           "panY"

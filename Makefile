@@ -30,10 +30,11 @@ WBFCVCamHost_FILES = VCamHost/VCamHostMain.x \
                      Shared/VCamSharedState.c \
                      Shared/VCamPaths.m \
                      Shared/VCamDiagnostics.c \
-                     Shared/VCamBootGuard.m
+                     Shared/VCamBootGuard.m \
+                     Shared/VCamLicense.m
 
 WBFCVCamHost_FRAMEWORKS = AVFoundation CoreMedia CoreVideo CoreImage \
-                          Metal VideoToolbox Foundation CoreGraphics
+                          Metal VideoToolbox Foundation CoreGraphics Security
 
 WBFCVCamHost_CFLAGS  = -fobjc-arc \
                        -I$(THEOS_PROJECT_DIR)/Shared \

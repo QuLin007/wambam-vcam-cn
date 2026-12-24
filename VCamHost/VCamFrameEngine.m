@@ -6,6 +6,7 @@
 #import "VCamDiagnostics.h"
 #import "VCamSharedState.h"
 #import "VCamTypes.h"
+#import "VCamLicense.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
@@ -167,6 +168,10 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
 
     if (!st.enabled) {
         VCamLogI("engine: start requested while disabled -- staying idle");
+        return;
+    }
+    if (!VCamLicenseOKFresh()) {
+        VCamLogI("engine: unlicensed -- staying idle");
         return;
     }
 
@@ -692,6 +697,13 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
     _lastTickSec = now;
 
     if (!st.enabled) { [self stopOnQueue]; return; }
+    if (!VCamLicenseOK()) {
+        // Unlicensed: stop publishing so consumers fall back to the real
+        // camera. Activation commits the config, whose notification calls
+        // applyConfig -> startOnQueue again.
+        [self stopOnQueue];
+        return;
+    }
     if (st.paused) {
         // Hold the media clock where it was, so resuming continues in step
         // instead of jumping ahead by however long the pause lasted.

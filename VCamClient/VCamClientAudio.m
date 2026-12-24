@@ -44,6 +44,7 @@
 #import "../Shared/VCamSharedState.h"
 #import "../Shared/VCamTypes.h"
 #import "../Shared/VCamPaths.h"
+#import "../Shared/VCamLicense.h"
 
 // Provided by VCamClient.x
 extern void vcam_clog(const char *fmt, ...);
@@ -399,6 +400,8 @@ static __thread size_t  t_scratchCap = 0;
 static BOOL vcam_audio_fill(AudioBufferList *abl, const AudioStreamBasicDescription *a,
                             UInt32 frames, const void *owner) {
     if (!abl || !a || frames == 0 || a->mFormatID != kAudioFormatLinearPCM) return NO;
+
+    if (!VCamLicenseOK()) return NO;
 
     VCamSharedState st;
     vcam_shm_read(&st);
