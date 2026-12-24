@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   publish:
@@ -22,15 +23,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download "${{ inputs.run_id }}" -R QuLin007/Vcam -n wambamvcam-rootless -D dist
-          ls -lh dist
+          mkdir -p dist
+          gh api "repos/${{ github.repository }}/actions/runs/${{ inputs.run_id }}/artifacts" > /tmp/arts.json
+          id=$(jq -r '.artifacts[] | select(.name=="wambamvcam-rootless") | .id' /tmp/arts.json | head -1)
+          if [ -z "$id" ] || [ "$id" = "null" ]; then echo 'artifact not found'; cat /tmp/arts.json; exit 1; fi
+          gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > dist/rootless.zip
+          cd dist && unzip -o rootless.zip && ls -lh
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          f=$(ls dist/*.deb | head -1)
+          f=$(find dist -name '*.deb' | head -1)
+          echo "deb: $f"
           tag="${{ inputs.tag }}"
-          gh release view "$tag" -R QuLin007/Vcam >/dev/null 2>&1 || gh release create "$tag" -R QuLin007/Vcam --title "VCam rootless 中文版 (iOS 15.6.1)" --notes "Built from awolfafterdark/Vcam with Simplified Chinese UI."
-          gh release upload "$tag" "$f" -R QuLin007/Vcam --clobber
-          gh release view "$tag" -R QuLin007/Vcam --json assets
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" -R "$GITHUB_REPOSITORY" --title "VCam rootless 中文授权版 (iOS 15.6.1)" --notes "Built from awolfafterdark/Vcam with Simplified Chinese UI and offline licence."
+          gh release upload "$tag" "$f" -R "$GITHUB_REPOSITORY" --clobber
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets
