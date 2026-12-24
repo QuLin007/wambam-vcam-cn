@@ -89,9 +89,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - scheme: roothide
-            arch: iphoneos-arm64e
-            suffix: roothide
           - scheme: rootless
             arch: iphoneos-arm64
             suffix: rootless
