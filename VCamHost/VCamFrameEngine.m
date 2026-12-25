@@ -482,7 +482,10 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
     // Planar formats were rounded down to even in the variant, so match on the
     // same rounding or every request would miss.
     if (pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
-        pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) {
+        pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
+        pixelFormat == kCVPixelFormatType_420YpCbCr8Planar ||
+        pixelFormat == kCVPixelFormatType_420YpCbCr8PlanarFullRange ||
+        pixelFormat == 0x70343230u) {
         width  &= ~(size_t)1;
         height &= ~(size_t)1;
     }
@@ -1031,7 +1034,8 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
 
     OSType destFmt = CVPixelBufferGetPixelFormatType(dest);
     if (destFmt == kCVPixelFormatType_420YpCbCr8Planar ||
-        destFmt == kCVPixelFormatType_420YpCbCr8PlanarFullRange) {
+        destFmt == kCVPixelFormatType_420YpCbCr8PlanarFullRange ||
+        destFmt == 0x70343230u) {
         return [self renderImage:img intoPlanar420:dest];
     }
 

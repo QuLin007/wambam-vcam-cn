@@ -7,12 +7,17 @@
 // Formats we can actually produce. Anything else makes -initWith... fail, and
 // the caller passes the real camera frame through untouched rather than
 // delivering a buffer the client cannot interpret.
+// Darwin sometimes hands us the planar 420 format under the literal fourcc
+// 'p420' (0x70343230) as well as the SDK's kCVPixelFormatType_420YpCbCr8Planar.
+#define VCAM_FCC_P420 0x70343230u
+
 static BOOL vcam_format_supported(OSType f) {
     switch (f) {
         case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:   // '420v'
         case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:    // '420f'
         case kCVPixelFormatType_420YpCbCr8Planar:              // '420p'
         case kCVPixelFormatType_420YpCbCr8PlanarFullRange:     // 'f420'
+        case VCAM_FCC_P420:                                    // 'p420'
         case kCVPixelFormatType_32BGRA:                         // 'BGRA'
         case kCVPixelFormatType_32ARGB:
             return YES;
@@ -25,12 +30,14 @@ static BOOL vcam_format_is_planar_ycbcr(OSType f) {
     return f == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
            f == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
            f == kCVPixelFormatType_420YpCbCr8Planar ||
-           f == kCVPixelFormatType_420YpCbCr8PlanarFullRange;
+           f == kCVPixelFormatType_420YpCbCr8PlanarFullRange ||
+           f == VCAM_FCC_P420;
 }
 
 static BOOL vcam_format_is_planar420(OSType f) {
     return f == kCVPixelFormatType_420YpCbCr8Planar ||
-           f == kCVPixelFormatType_420YpCbCr8PlanarFullRange;
+           f == kCVPixelFormatType_420YpCbCr8PlanarFullRange ||
+           f == VCAM_FCC_P420;
 }
 
 /// Declares the colour of the pixels we are about to write. Set BEFORE
