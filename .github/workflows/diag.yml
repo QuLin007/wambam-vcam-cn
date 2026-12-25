@@ -35,7 +35,8 @@ jobs:
         run: |
           set -o pipefail
           if ! THEOS=$HOME/theos ./tools/syntax-check.sh 2>&1 | tee /tmp/check.log; then
-            grep -v '^$' /tmp/check.log | tail -40 | while IFS= read -r line; do
+            echo "::error::FAILED LINES BELOW"
+            grep -v '^ok ' /tmp/check.log | grep -v '^$' | tail -45 | while IFS= read -r line; do
               echo "::error::${line}"
             done
             exit 1
