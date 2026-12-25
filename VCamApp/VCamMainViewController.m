@@ -2,6 +2,7 @@
 #import "VCamMainViewController.h"
 #import "VCamPerAppViewController.h"
 #import "VCamDiagnosticsViewController.h"
+#import "VCamPreviewViewController.h"
 #import "../Shared/VCamDiagnostics.h"
 #import "../Shared/VCamConfig.h"
 #import "../Shared/VCamHUDBridge.h"
@@ -390,6 +391,22 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
                         action:^{
             if (weakSelf.importInFlight) return;   // ignore taps mid-import
             [weakSelf presentMediaPicker];
+        }],
+        [VCamRow disclosureRow:@"预览素材（画面+声音）"
+                         value:^NSString * {
+            NSString *p = cfg.sourcePath;
+            return p.length ? p.lastPathComponent : @"未选择";
+        }
+                        action:^{
+            NSString *p = cfg.sourcePath;
+            if (!p.length) {
+                [weakSelf alert:@"还没有素材" message:@"先在「选择视频或图片」里导入视频，再回来预览。"];
+                return;
+            }
+            BOOL isVid = (cfg.sourceType == VCamSourceVideo);
+            VCamPreviewViewController *vc =
+                [[VCamPreviewViewController alloc] initWithPath:p isVideo:isVid title:@"预览"];
+            [weakSelf.navigationController pushViewController:vc animated:YES];
         }],
         [VCamRow disclosureRow:@"从文件导入"
                          value:nil

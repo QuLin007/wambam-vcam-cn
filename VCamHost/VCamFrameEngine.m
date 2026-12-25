@@ -12,6 +12,7 @@
 #import <CoreImage/CoreImage.h>
 #import <objc/runtime.h>
 #include <mach/mach_time.h>
+#include <stdatomic.h>
 
 // Implemented in VCamHooks.x
 extern void     vcam_push_to_remote_sink(id node, CMSampleBufferRef sb, id input);
@@ -96,6 +97,7 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
     double                    _clockStartSec;  // host time the media clock started
     double                    _lastTickSec;    // host time of the previous tick
     BOOL                      _haveClock;
+    _Atomic uint64_t          _lastConsumerTicks; // last camera-consumer request (idle save)
     CGSize                    _sensorSize;
     BOOL                      _running;
 
@@ -179,6 +181,7 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
     _lastTickSec  = 0;
     _haveFirstPTS = NO;
     _havePending  = NO;
+    atomic_store(&_lastConsumerTicks, mach_absolute_time());
 
     [self openMedia];
     [self installTimer];
@@ -308,6 +311,7 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
 
 - (CVPixelBufferRef)frameForSampleBuffer:(CMSampleBufferRef)sb
                           fallbackFormat:(OSType)fallbackFormat {
+    atomic_store(&_lastConsumerTicks, mach_absolute_time());
     size_t width  = 0, height = 0;
     OSType format = 0;
 
@@ -373,6 +377,7 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
 - (CVPixelBufferRef)frameForWidth:(size_t)width
                            height:(size_t)height
                       pixelFormat:(OSType)pixelFormat {
+    atomic_store(&_lastConsumerTicks, mach_absolute_time());
     if (![VCamFrameVariant supportsPixelFormat:pixelFormat]) {
         vcam_diag_note_declined_format(pixelFormat);
         return NULL;
@@ -711,6 +716,21 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
         return;
     }
 
+    // Idle: when no camera consumer has asked for a frame for 3 s, skip
+    // decoding entirely (no AVAssetReader work, no CoreImage render) so the
+    // tweak stops burning battery while nothing is using the camera. Shift the
+    // media clock meanwhile so playback resumes where it left off.
+    uint64_t lastConsumer = atomic_load(&_lastConsumerTicks);
+    if (lastConsumer == 0) {
+        atomic_store(&_lastConsumerTicks, mach_absolute_time());
+        lastConsumer = atomic_load(&_lastConsumerTicks);
+    }
+    double idleSec = now - vcam_ticks_to_seconds(lastConsumer);
+    if (idleSec > 3.0) {
+        if (_haveClock) _clockStartSec += delta;
+        return;
+    }
+
     [self adoptState:&st];
 
     @try {
@@ -848,6 +868,7 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
 
 - (void)registerRemoteQueueSinkNode:(id)node input:(id)input {
     if (!node) return;
+    atomic_store(&_lastConsumerTicks, mach_absolute_time());
 
     os_unfair_lock_lock(&_sinkLock);
 

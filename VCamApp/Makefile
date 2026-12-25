@@ -16,6 +16,7 @@ WamBamVCam_FILES = main.m \
                    VCamMainViewController.m \
                    VCamPerAppViewController.m \
                    VCamDiagnosticsViewController.m \
+                   VCamPreviewViewController.m \
                    ../Shared/VCamSharedState.c \
                    ../Shared/VCamPaths.m \
                    ../Shared/VCamDiagnostics.c \
