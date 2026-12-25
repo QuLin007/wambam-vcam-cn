@@ -22,6 +22,8 @@
 #import "VCamMediaSource.h"
 #import "VCamTypes.h"
 #import "VCamLicense.h"
+#import "VCamFrameEngine.h"
+#import "VCamPaths.h"
 #import <AVFoundation/AVFoundation.h>
 #include <os/lock.h>
 #include <stdatomic.h>
@@ -30,6 +32,15 @@
 static const double kVCamAudioRingSeconds = 0.5;
 static const size_t kVCamAudioRingMinBytes = 64 * 1024;
 static const size_t kVCamAudioRingMaxBytes = 2 * 1024 * 1024;
+
+static NSInteger vcam_audio_offset_ms(void) {
+    NSDictionary *cfg = [NSDictionary dictionaryWithContentsOfFile:VCamConfigPath()];
+    id v = [cfg isKindOfClass:NSDictionary.class] ? cfg[@kVCamPrefAudioOffsetMs] : nil;
+    NSInteger ms = [v respondsToSelector:@selector(integerValue)] ? [v integerValue] : 0;
+    if (ms < -500) ms = -500;
+    if (ms > 500)  ms = 500;
+    return ms;
+}
 
 @implementation VCamAudioEngine {
     dispatch_queue_t _q;
@@ -42,6 +53,11 @@ static const size_t kVCamAudioRingMaxBytes = 2 * 1024 * 1024;
     BOOL                        _haveTarget;
     NSMutableData              *_carry;         // decoded bytes not yet ringed
     size_t                      _ringCap;
+    double                      _loopSec;       // video track duration = loop period
+    double                      _loopRemainingSec;
+    size_t                      _loopBytesWritten;
+    NSInteger                   _lastOffsetMs;
+    BOOL                        _computeStartFromClock;
 
     // -- shared, under _ringLock -----------------------------------------
     os_unfair_lock              _ringLock;
@@ -86,6 +102,21 @@ static const size_t kVCamAudioRingMaxBytes = 2 * 1024 * 1024;
         self->_havePending = NO;
         os_unfair_lock_unlock(&self->_ringLock);
         VCamLogI("audio: source set to %{public}@", url.lastPathComponent ?: @"(none)");
+    });
+}
+
+- (void)resyncIfOffsetChanged {
+    NSInteger ms = vcam_audio_offset_ms();
+    dispatch_async(_q, ^{
+        if (ms == self->_lastOffsetMs) return;
+        self->_lastOffsetMs = ms;
+        self->_computeStartFromClock = YES;
+        [self teardownReader];
+        os_unfair_lock_lock(&self->_ringLock);
+        [self->_ring setLength:0];
+        os_unfair_lock_unlock(&self->_ringLock);
+        self->_loopBytesWritten = 0;
+        VCamLogI("audio: offset %ld ms -- resync to video", (long)ms);
     });
 }
 
@@ -209,11 +240,25 @@ static const size_t kVCamAudioRingMaxBytes = 2 * 1024 * 1024;
 
         NSData *chunk = [self nextChunk];
         if (!chunk) {
-            if (++loops > 2) return;       // file yields nothing -- avoid a spin
-            [self restartReader];          // seamless loop
-            continue;
+            // EOF: pad with silence up to the video's loop length first, so the
+            // audio period matches the video period and the two never drift.
+            if (_loopSec > 0.05) {
+                double bps = _targetASBD.mSampleRate * (double)_targetASBD.mBytesPerFrame;
+                size_t targetBytes = (size_t)(_loopRemainingSec * bps);
+                if (_loopBytesWritten < targetBytes) {
+                    size_t remain = targetBytes - _loopBytesWritten;
+                    size_t pad = remain > 8192 ? 8192 : remain;
+                    chunk = [NSMutableData dataWithLength:pad];
+                }
+            }
+            if (!chunk) {
+                if (++loops > 2) return;   // file yields nothing -- avoid a spin
+                [self restartReader];      // seamless loop from the top
+                continue;
+            }
         }
         loops = 0;
+        _loopBytesWritten += chunk.length;
 
         os_unfair_lock_lock(&_ringLock);
         if (memcmp(&_pendingASBD, &_targetASBD, sizeof(_targetASBD)) == 0) {
@@ -268,6 +313,39 @@ static const size_t kVCamAudioRingMaxBytes = 2 * 1024 * 1024;
         return NO;
     }
     [reader addOutput:out];
+    // --- A/V sync ---
+    // Start the audio at the video engine's current position minus the
+    // user-chosen offset, and make every loop exactly the video track's
+    // length, so picture and sound share one clock and one loop period.
+    NSArray<AVAssetTrack *> *vtracks = [asset tracksWithMediaType:AVMediaTypeVideo];
+    CMTime loopDur = kCMTimeZero;
+    if (vtracks.count) loopDur = vtracks.firstObject.timeRange.duration;
+    if (!(CMTIME_IS_VALID(loopDur) && CMTIME_IS_NUMERIC(loopDur) &&
+          CMTIME_COMPARE_INLINE(loopDur, >, kCMTimeZero))) {
+        loopDur = tracks.firstObject.timeRange.duration;
+    }
+    double loopSec = CMTIME_IS_VALID(loopDur) ? CMTimeGetSeconds(loopDur) : 0;
+    if (!(loopSec > 0.05)) loopSec = 0;
+    NSInteger offsetMs  = vcam_audio_offset_ms();
+    double    offsetSec = offsetMs / 1000.0;
+    double    startAt   = 0;
+    if (loopSec > 0) {
+        if (_computeStartFromClock) {
+            startAt = [VCamFrameEngine.sharedEngine currentMediaTimeSeconds] - offsetSec;
+            _computeStartFromClock = NO;
+        } else {
+            startAt = -offsetSec;
+        }
+        while (startAt < 0)        startAt += loopSec;
+        while (startAt >= loopSec) startAt -= loopSec;
+        reader.timeRange = CMTimeRangeMake(CMTimeMakeWithSeconds(startAt, 600),
+                                           CMTimeMakeWithSeconds(loopSec - startAt, 600));
+    }
+    _loopSec          = loopSec;
+    _loopRemainingSec = (loopSec > 0) ? (loopSec - startAt) : 0;
+    _loopBytesWritten = 0;
+    _lastOffsetMs     = offsetMs;
+
     if (![reader startReading]) {
         VCamLogE("audio: startReading failed %{public}@", reader.error);
         return NO;

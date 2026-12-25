@@ -98,6 +98,7 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
     double                    _lastTickSec;    // host time of the previous tick
     BOOL                      _haveClock;
     _Atomic uint64_t          _lastConsumerTicks; // last camera-consumer request (idle save)
+    _Atomic uint64_t          _mediaTimeMs;     // current loop position, for audio sync
     CGSize                    _sensorSize;
     BOOL                      _running;
 
@@ -210,6 +211,7 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
     _haveFirstPTS = NO;
     _haveClock    = NO;
     _lastTickSec  = 0;
+    atomic_store(&_mediaTimeMs, 0);
 
     os_unfair_lock_lock(&_sourceLock);
     CVPixelBufferRef old = _sourceFrame;
@@ -788,6 +790,9 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
 
     double targetSec = now - _clockStartSec;
     if (targetSec < 0) targetSec = 0;
+    double mediaSec = targetSec - CMTimeGetSeconds(_loopOffset);
+    if (mediaSec < 0) mediaSec = 0;
+    atomic_store(&_mediaTimeMs, (uint64_t)(mediaSec * 1000.0));
     CMTime target = CMTimeMakeWithSeconds(targetSec, 600);
     // Half a frame of slack, so a tick landing a hair early still shows the
     // frame that is about to become due rather than adding a tick of lag.
@@ -827,6 +832,10 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
 /// PTS on the continuous loop timeline: (pts - firstPTS) + accumulated loop
 /// offset. First PTS is recorded per reader so a non-zero start time does not
 /// shift the picture.
+- (double)currentMediaTimeSeconds {
+    return (double)atomic_load(&_mediaTimeMs) / 1000.0;
+}
+
 - (CMTime)absPTSForSampleBuffer:(CMSampleBufferRef)sb {
     CMTime pts = CMSampleBufferGetPresentationTimeStamp(sb);
     if (!CMTIME_IS_VALID(pts)) pts = CMTimeMakeWithSeconds(0, 600);

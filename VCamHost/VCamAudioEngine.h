@@ -35,6 +35,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// actually changes.
 - (void)configureWithSource:(VCamMediaSource *)source;
 
+/// Re-align the audio to the video clock if the user changed the A/V offset.
+- (void)resyncIfOffsetChanged;
+
+/// Re-align the audio to the video clock if the user changed the A/V offset.
+- (void)resyncIfOffsetChanged;
+
 /// Given the microphone buffer the graph is delivering, return the buffer that
 /// should replace it, or NULL to let the original pass through untouched.
 ///

@@ -261,6 +261,7 @@ static void VCamHostInit(void) {
         vcam_notify_observe(kVCamNotifyConfigChanged, cfgQueue, ^{
             [VCamMediaSource.sharedSource reloadConfig];
             [VCamFrameEngine.sharedEngine applyConfig];
+            [VCamAudioEngine.sharedEngine resyncIfOffsetChanged];
             [VCamAudioEngine.sharedEngine
                 configureWithSource:VCamMediaSource.sharedSource];
         });

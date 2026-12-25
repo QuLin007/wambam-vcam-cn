@@ -524,6 +524,21 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
                             action:^{ [weakSelf presentDocumentPickerForAudio:YES]; }]];
     }
 
+    [audioRows addObject:
+        [VCamRow sliderRow:@"音画偏移 (ms)"
+                       min:-300 max:300
+                       get:^float {
+            return [[VCamConfig shared] floatForKey:@kVCamPrefAudioOffsetMs defaultValue:0];
+        }
+                       set:^(float v) {
+            NSInteger ms = (NSInteger)lroundf(v / 10.0f) * 10;
+            if (ms < -300) ms = -300;
+            if (ms > 300)  ms = 300;
+            VCamConfig *c = [VCamConfig shared];
+            [c setObject:@(ms) forKey:@kVCamPrefAudioOffsetMs];
+            [c commit];
+        }]];
+
     NSString *audioFooter;
     switch (cfg.audioMode) {
         case VCamAudioNone:
@@ -538,6 +553,7 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
             audioFooter = @"App 和录屏使用你选择的音频文件循环播放。"; break;
     }
 
+    audioFooter = [audioFooter stringByAppendingString:@"\n音画偏移：正值让声音晚出，负值让声音提前（每步 10ms）。"];
     [s addObject:[VCamSection header:@"音频" footer:audioFooter rows:audioRows]];
 
     // ---- Targeting ----------------------------------------------------

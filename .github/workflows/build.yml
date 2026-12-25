@@ -96,9 +96,6 @@ jobs:
           - scheme: rootless
             arch: iphoneos-arm64
             suffix: rootless
-          - scheme: rootful
-            arch: iphoneos-arm
-            suffix: rootful
 
     steps:
       - name: Checkout

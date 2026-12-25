@@ -42,6 +42,9 @@ static const NSUInteger kVCamMaxVariants = 4;
 - (void)restartWithSource:(nullable VCamMediaSource *)source;
 - (void)applyConfig;
 
+/// Current playback position inside the loop, in seconds (for A/V sync).
+- (double)currentMediaTimeSeconds;
+
 /// Report the real sensor geometry, used only as a last-resort default when a
 /// sample buffer carries no usable shape of its own.
 - (void)notifyRealCameraSize:(CGSize)size;

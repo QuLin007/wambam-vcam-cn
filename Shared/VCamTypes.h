@@ -98,6 +98,7 @@ static inline os_log_t vcam_log(void) {
 #define kVCamPrefPanY           "panY"
 #define kVCamPrefPaused         "paused"
 #define kVCamPrefAudioPath      "audioPath"
+#define kVCamPrefAudioOffsetMs  "audioOffsetMs"   // positive = delay audio
 #define kVCamPrefCameraScope    "cameraScope"    // which camera the vcam replaces
 #define kVCamPrefAdvancedHooks  "advancedHooks"  // audio + movie-recording hooks
 #define kVCamPrefHUDPosition    "hudPosition"    // "topLeft"|"topRight"|"bottomLeft"|"bottomRight"
