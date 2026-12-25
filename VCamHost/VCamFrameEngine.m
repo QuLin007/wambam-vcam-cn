@@ -1029,12 +1029,76 @@ static const double kVCamStallThresholdSec = 2.0 / kVCamTargetFPS;
     img = [self fit:img into:target mode:fitMode];
     if (!img) return NO;
 
+    OSType destFmt = CVPixelBufferGetPixelFormatType(dest);
+    if (destFmt == kCVPixelFormatType_420YpCbCr8Planar ||
+        destFmt == kCVPixelFormatType_420YpCbCr8PlanarFullRange) {
+        return [self renderImage:img intoPlanar420:dest];
+    }
+
     @try {
         [ctx render:img toCVPixelBuffer:dest];
     } @catch (NSException *ex) {
         VCamLogE("engine: render threw %{public}@", ex.reason);
         return NO;
     }
+    return YES;
+}
+
+- (BOOL)renderImage:(CIImage *)img intoPlanar420:(CVPixelBufferRef)dest {
+    size_t w = CVPixelBufferGetWidth(dest), h = CVPixelBufferGetHeight(dest);
+    NSDictionary *attrs = @{
+        (NSString *)kCVPixelBufferPixelFormatTypeKey:    @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+        (NSString *)kCVPixelBufferWidthKey:               @(w),
+        (NSString *)kCVPixelBufferHeightKey:              @(h),
+        (NSString *)kCVPixelBufferIOSurfacePropertiesKey: @{},
+        (NSString *)kCVPixelBufferMetalCompatibilityKey:  @YES,
+    };
+    CVPixelBufferRef tmp = NULL;
+    if (CVPixelBufferCreate(kCFAllocatorDefault, w, h,
+                            kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                            (__bridge CFDictionaryRef)attrs, &tmp) != kCVReturnSuccess || !tmp) {
+        return NO;
+    }
+    CIContext *ctx = VCamPixelConverter.sharedConverter.ciContext;
+    @try {
+        [ctx render:img toCVPixelBuffer:tmp];
+    } @catch (NSException *ex) {
+        VCamLogE("engine: planar render threw %{public}@", ex.reason);
+        CVPixelBufferRelease(tmp);
+        return NO;
+    }
+    CVPixelBufferLockBaseAddress(tmp, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferLockBaseAddress(dest, 0);
+    size_t yw = MIN(w, CVPixelBufferGetWidth(dest));
+    size_t yh = MIN(h, CVPixelBufferGetHeight(dest));
+    uint8_t *sy = CVPixelBufferGetBaseAddressOfPlane(tmp, 0);
+    uint8_t *dy = CVPixelBufferGetBaseAddressOfPlane(dest, 0);
+    size_t sys = CVPixelBufferGetBytesPerRowOfPlane(tmp, 0);
+    size_t dys = CVPixelBufferGetBytesPerRowOfPlane(dest, 0);
+    if (sy && dy) {
+        for (size_t y = 0; y < yh; y++) memcpy(dy + y * dys, sy + y * sys, yw);
+    }
+    uint8_t *suv = CVPixelBufferGetBaseAddressOfPlane(tmp, 1);
+    size_t suvs  = CVPixelBufferGetBytesPerRowOfPlane(tmp, 1);
+    uint8_t *du  = CVPixelBufferGetBaseAddressOfPlane(dest, 1);
+    uint8_t *dv  = CVPixelBufferGetBaseAddressOfPlane(dest, 2);
+    size_t dus   = CVPixelBufferGetBytesPerRowOfPlane(dest, 1);
+    size_t dvs   = CVPixelBufferGetBytesPerRowOfPlane(dest, 2);
+    if (suv && du && dv) {
+        size_t cw = yw / 2, ch = yh / 2;
+        for (size_t y = 0; y < ch; y++) {
+            uint8_t *s = suv + y * suvs;
+            uint8_t *u = du + y * dus;
+            uint8_t *v = dv + y * dvs;
+            for (size_t x = 0; x < cw; x++) {
+                u[x] = s[2 * x];
+                v[x] = s[2 * x + 1];
+            }
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(dest, 0);
+    CVPixelBufferUnlockBaseAddress(tmp, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRelease(tmp);
     return YES;
 }
 

@@ -11,6 +11,8 @@ static BOOL vcam_format_supported(OSType f) {
     switch (f) {
         case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:   // '420v'
         case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:    // '420f'
+        case kCVPixelFormatType_420YpCbCr8Planar:              // '420p'
+        case kCVPixelFormatType_420YpCbCr8PlanarFullRange:     // 'f420'
         case kCVPixelFormatType_32BGRA:                         // 'BGRA'
         case kCVPixelFormatType_32ARGB:
             return YES;
@@ -21,7 +23,14 @@ static BOOL vcam_format_supported(OSType f) {
 
 static BOOL vcam_format_is_planar_ycbcr(OSType f) {
     return f == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
-           f == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+           f == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
+           f == kCVPixelFormatType_420YpCbCr8Planar ||
+           f == kCVPixelFormatType_420YpCbCr8PlanarFullRange;
+}
+
+static BOOL vcam_format_is_planar420(OSType f) {
+    return f == kCVPixelFormatType_420YpCbCr8Planar ||
+           f == kCVPixelFormatType_420YpCbCr8PlanarFullRange;
 }
 
 /// Declares the colour of the pixels we are about to write. Set BEFORE
@@ -126,10 +135,17 @@ static void vcam_attach_color_metadata(CVPixelBufferRef buf, OSType format) {
                                             (__bridge CFDictionaryRef)pixelAttrs,
                                             &_pool);
     if (err != kCVReturnSuccess || !_pool) {
-        VCamLogE("variant: pool create failed for %zux%zu %{public}s cv=%d",
-                 width, height, [VCamFrameVariant describeFormat:pixelFormat],
-                 (int)err);
-        return nil;
+        if (vcam_format_is_planar420(pixelFormat)) {
+            // Planar 420 has no IOSurface pool on some releases; fall back to
+            // per-frame CVPixelBufferCreate (rare path, only used when a client
+            // asks for this format).
+            VCamLogI("variant: planar pool unavailable, direct create fallback cv=%d", (int)err);
+        } else {
+            VCamLogE("variant: pool create failed for %zux%zu %{public}s cv=%d",
+                     width, height, [VCamFrameVariant describeFormat:pixelFormat],
+                     (int)err);
+            return nil;
+        }
     }
 
     // The allocation threshold is the jetsam guard: past the ceiling the pool
@@ -174,7 +190,18 @@ static void vcam_attach_color_metadata(CVPixelBufferRef buf, OSType format) {
 }
 
 - (CVPixelBufferRef)newPooledBuffer {
-    if (!_pool) return NULL;
+    if (!_pool) {
+        NSDictionary *pixelAttrs = @{
+            (NSString *)kCVPixelBufferPixelFormatTypeKey:     @(_pixelFormat),
+            (NSString *)kCVPixelBufferWidthKey:                @(_width),
+            (NSString *)kCVPixelBufferHeightKey:               @(_height),
+        };
+        CVPixelBufferRef direct = NULL;
+        CVReturn e = CVPixelBufferCreate(kCFAllocatorDefault, _width, _height, _pixelFormat,
+                                         (__bridge CFDictionaryRef)pixelAttrs, &direct);
+        if (e == kCVReturnSuccess && direct) vcam_attach_color_metadata(direct, _pixelFormat);
+        return direct;
+    }
 
     CVPixelBufferRef buf = NULL;
     CVReturn err = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
