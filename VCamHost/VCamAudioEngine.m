@@ -96,6 +96,7 @@ static NSInteger vcam_audio_offset_ms(void) {
             return;   // unchanged
         }
         self->_url = url;
+        self->_computeStartFromClock = YES;   // first build aligns to the video clock
         [self teardownReader];
         os_unfair_lock_lock(&self->_ringLock);
         [self->_ring setLength:0];
