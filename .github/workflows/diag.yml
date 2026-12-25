@@ -1,0 +1,42 @@
+name: diag
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang and perl
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang perl
+      - name: Cache Theos and SDK
+        id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/theos
+          key: theos-linux-check-v1
+      - name: Fetch Theos and one iOS SDK
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone -q --recursive --depth 1 https://github.com/theos/theos.git ~/theos
+          rm -rf ~/theos/sdks
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git ~/theos/sdks
+          cd ~/theos/sdks
+          SDK="$(git ls-tree --name-only HEAD | grep -o 'iPhoneOS[0-9.]*[.]sdk' | sort -V | tail -1)"
+          git sparse-checkout set "$SDK"
+      - name: Check
+        run: |
+          set -o pipefail
+          if ! THEOS=$HOME/theos ./tools/syntax-check.sh 2>&1 | tee /tmp/check.log; then
+            grep -v '^$' /tmp/check.log | tail -40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
