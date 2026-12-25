@@ -1,9 +1,6 @@
 // VCamPreviewViewController.m -- see header.
 #import "VCamPreviewViewController.h"
 #import <AVFoundation/AVFoundation.h>
-#import <AVFoundation/AVPlayer.h>
-#import <AVFoundation/AVPlayerItem.h>
-#import <AVFoundation/AVAudioSession.h>
 
 @interface VCamPreviewViewController ()
 @property (nonatomic, copy)   NSString *path;
