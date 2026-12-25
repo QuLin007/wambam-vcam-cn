@@ -33,7 +33,7 @@
         AVPlayerLayer *layer = [AVPlayerLayer playerLayerWithPlayer:player];
         layer.videoGravity = AVLayerVideoGravityResizeAspect;
         layer.frame = self.view.bounds;
-        layer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        layer.needsDisplayOnBoundsChange = YES;
         [self.view.layer addSublayer:layer];
         self.playerLayer = layer;
 
@@ -69,6 +69,11 @@
         [hint.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
     ]];
     self.hintLabel = hint;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    self.playerLayer.frame = self.view.bounds;
 }
 
 - (void)viewWillAppear:(BOOL)animated {
