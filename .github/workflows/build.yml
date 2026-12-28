@@ -172,9 +172,10 @@ jobs:
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
-            while IFS= read -r line; do
-              echo "::error::${line}"
-            done < <(tail -40 /tmp/build.log)
+            # One annotation carrying the whole tail: GitHub caps annotations at
+            # 10 per step, so multiple lines would be truncated.
+            msg="$(tail -120 /tmp/build.log | sed -e "s/%/%25/g" | awk '{printf "%s%0A", $0}')"
+            echo "::error::${msg}"
             exit $rc
           fi
           tail -20 /tmp/build.log
