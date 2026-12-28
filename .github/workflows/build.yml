@@ -160,11 +160,24 @@ jobs:
           ls "$THEOS/sdks" || true
 
           if [ "${{ matrix.scheme }}" = "rootful" ]; then
-            make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=
+            BUILD_CMD="make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="
           else
-            make package FINALPACKAGE=1 \
-                 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
+            BUILD_CMD="make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}"
           fi
+
+          # Tee to a file and, on failure, surface the tail as annotations so
+          # the error is visible from the API even when log download is blocked.
+          set +e
+          bash -c "$BUILD_CMD" > /tmp/build.log 2>&1
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            while IFS= read -r line; do
+              echo "::error::${line}"
+            done < <(tail -40 /tmp/build.log)
+            exit $rc
+          fi
+          tail -20 /tmp/build.log
 
       - name: Rename artifact
         run: |
