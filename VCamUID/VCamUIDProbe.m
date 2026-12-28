@@ -48,7 +48,9 @@ static NSArray<NSString *> *kSelectors(void) {
     return @[@"currentLoginUser", @"currentUser", @"currentUserModel", @"currentUserInfo",
              @"currentLoginUserInfo", @"currentLoginUserInfoTask", @"currentAccount",
              @"currentSession", @"loggedInUser", @"loginUser", @"sharedInstance", @"shared",
-             @"defaultInstance", @"defaultManager", @"sharedManager", @"manager", @"instance"];
+             @"defaultInstance", @"defaultManager", @"sharedManager", @"manager", @"instance",
+             @"currentLoginUserModel", @"loginUserModel", @"currentUserService", @"currentInstance",
+             @"curUser", @"currentLoginAccount", @"account"];
 }
 static NSArray<NSString *> *kUidKeys(void) {
     return @[@"uid", @"userID", @"userId", @"user_id", @"uidString", @"UID", @"secUid",
@@ -121,6 +123,55 @@ static void dump_object(NSString *tag, id obj) {
 }
 
 // ---- main probe ----------------------------------------------------------
+static void dump_class_interface(NSString *clsName) {
+    Class cls = NSClassFromString(clsName);
+    if (!cls) { uid_log(@"iface %@ = missing", clsName); return; }
+
+    Class meta = object_getClass(cls);
+    unsigned int cn = 0;
+    Method *cm = class_copyMethodList(meta, &cn);
+    NSMutableString *cs = [NSMutableString string];
+    for (unsigned int i = 0; i < cn && cs.length < 1800; i++) {
+        [cs appendFormat:@"%s,", sel_getName(method_getName(cm[i]))];
+    }
+    uid_log(@"iface %@ classMethods(%u)=%@", clsName, cn, cs);
+
+    unsigned int in = 0;
+    Method *im = class_copyMethodList(cls, &in);
+    NSMutableString *is = [NSMutableString string];
+    for (unsigned int i = 0; i < in && is.length < 2400; i++) {
+        [is appendFormat:@"%s,", sel_getName(method_getName(im[i]))];
+    }
+    if (im) free(im);
+    uid_log(@"iface %@ instanceMethods(%u)=%@", clsName, in, is);
+
+    unsigned int vn = 0;
+    Ivar *iv = class_copyIvarList(cls, &vn);
+    NSMutableString *vs = [NSMutableString string];
+    for (unsigned int i = 0; i < vn && vs.length < 800; i++) {
+        const char *t = ivar_getTypeEncoding(iv[i]);
+        [vs appendFormat:@"%s(%s),", ivar_getName(iv[i]), t ? t : "?"];
+    }
+    if (iv) free(iv);
+    uid_log(@"iface %@ ivars(%u)=%@", clsName, vn, vs);
+
+    // auto-call every zero-arg class method returning an object (capped)
+    int hits = 0;
+    for (unsigned int i = 0; i < cn && hits < 20; i++) {
+        SEL sel = method_getName(cm[i]);
+        char rt[16]; method_getReturnType(cm[i], rt, sizeof(rt));
+        if (rt[0] != '@') continue;
+        if (method_getNumberOfArguments(cm[i]) != 2) continue;
+        id obj = nil;
+        @try { obj = ((id (*)(id, SEL))objc_msgSend)((id)cls, sel); } @catch (NSException *e) { obj = nil; }
+        if (!obj) continue;
+        hits++;
+        uid_log(@"iface %@ +%@ -> %@", clsName, NSStringFromSelector(sel), NSStringFromClass(object_getClass(obj)));
+        dump_object([clsName stringByAppendingFormat:@"+%@", NSStringFromSelector(sel)], obj);
+    }
+    if (cm) free(cm);
+}
+
 static void probe_once(int pass) {
     uid_log(@"===== probe pass %d =====", pass);
     NSBundle *b = [NSBundle mainBundle];
@@ -145,6 +196,12 @@ static void probe_once(int pass) {
     }
     free(all);
     uid_log(@"class candidates: %lu", (unsigned long)matched.count);
+
+    if (pass == 1) {
+        dump_class_interface(@"AWEUserModel");
+        dump_class_interface(@"AWEUserService");
+        dump_class_interface(@"AWEUserContext");
+    }
 
     NSArray<NSString *> *sels = kSelectors();
     int probed = 0;
