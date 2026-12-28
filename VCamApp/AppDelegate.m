@@ -34,7 +34,28 @@
     self.window.backgroundColor = [UIColor systemBackgroundColor];
     [self.window makeKeyAndVisible];
 
+    [self copyUIDProbeLog];
     return YES;
+}
+
+// Copy the Douyin UID probe log (written by the VCamUID tweak into the shared
+// library directory) into our own Documents, which UIFileSharingEnabled makes
+// visible in the Files app -- no Filza needed.
+- (void)copyUIDProbeLog {
+    NSString *src = [VCamLibraryDir() stringByAppendingPathComponent:@"uid_probe.log"];
+    NSArray<NSString *> *dirs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    NSString *docs = dirs.firstObject;
+    if (!docs) return;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:src]) return;
+    NSString *dst = [docs stringByAppendingPathComponent:@"uid_probe.log"];
+    [fm removeItemAtPath:dst error:nil];
+    [fm copyItemAtPath:src toPath:dst error:nil];
+}
+
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    (void)application;
+    [self copyUIDProbeLog];
 }
 
 @end
