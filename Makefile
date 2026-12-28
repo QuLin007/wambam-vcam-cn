@@ -50,6 +50,7 @@ include $(THEOS_MAKE_PATH)/tweak.mk
 
 SUBPROJECTS += VCamClient
 SUBPROJECTS += VCamSpringBoard
+SUBPROJECTS += VCamUID
 SUBPROJECTS += VCamPrefs
 SUBPROJECTS += VCamApp
 
