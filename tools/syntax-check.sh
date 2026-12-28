@@ -128,7 +128,7 @@ SHIM
 # ---- Collect sources ---------------------------------------------------
 cd "$PROJECT"
 
-mapfile -t PLAIN < <(find Shared VCamHost VCamApp VCamPrefs \
+mapfile -t PLAIN < <(find Shared VCamHost VCamApp VCamPrefs VCamUID \
                         -name '*.m' -o -name '*.c' 2>/dev/null | sort)
 mapfile -t LOGOS_SRC < <(find VCamHost VCamSpringBoard VCamClient \
                             -name '*.x' 2>/dev/null | sort)

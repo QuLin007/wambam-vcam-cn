@@ -13,6 +13,10 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <Security/Security.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 #import "VCamPaths.h"
 
 static NSString *gLogPath = nil;
@@ -125,7 +129,8 @@ static void probe_once(int pass) {
 
     int total = objc_getClassList(NULL, 0);
     if (total <= 0) { uid_log(@"no classes?!"); return; }
-    Class *all = (Class *)malloc(sizeof(Class) * (size_t)total);
+    Class __unsafe_unretained *all =
+        (Class __unsafe_unretained *)malloc(sizeof(Class) * (size_t)total);
     total = objc_getClassList(all, total);
 
     NSMutableArray<NSString *> *matched = [NSMutableArray array];
@@ -172,9 +177,9 @@ static void probe_once(int pass) {
 }
 
 static void probe_keychain(void) {
-    NSDictionary *q = @{ (id)kSecClass: (id)kSecClassGenericPassword,
-                         (id)kSecReturnAttributes: @YES,
-                         (id)kSecMatchLimit: (id)kSecMatchLimitAll };
+    NSDictionary *q = @{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                         (__bridge id)kSecReturnAttributes: @YES,
+                         (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll };
     CFTypeRef res = NULL;
     OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)q, &res);
     uid_log(@"keychain status=%d", (int)st);
@@ -184,8 +189,8 @@ static void probe_keychain(void) {
         int n = 0;
         for (NSDictionary *d in arr) {
             if (![d isKindOfClass:[NSDictionary class]]) continue;
-            NSString *svc = d[(id)kSecAttrService];
-            NSString *acc = d[(id)kSecAttrAccount];
+            NSString *svc = d[(__bridge id)kSecAttrService];
+            NSString *acc = d[(__bridge id)kSecAttrAccount];
             uid_log(@"kc[%d] service=%@ account=%@", n++, svc, acc);
             if (n > 40) break;
         }
