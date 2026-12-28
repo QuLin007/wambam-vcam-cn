@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#import "VCamPaths.h"
+#import "../Shared/VCamPaths.h"
 
 static NSString *gLogPath = nil;
 
