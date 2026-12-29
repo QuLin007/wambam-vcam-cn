@@ -77,6 +77,33 @@ extern void vcam_clog(const char *fmt, ...);
 - (BOOL)readFrames:(UInt32)frames into:(float *)dst;
 @end
 
+// Some source clips carry sound in one channel only (the 8 GB 12月28日.mp4 has a
+// silent left channel, right channel at -12 dB RMS). 抖音直播 takes channel 0, so a
+// right-only track plays as pure silence. Mirror whichever channel has signal into
+// the silent one; genuine stereo (both channels alive) is left untouched.
+static void vcam_audio_mirror_silent_channel(NSMutableData *d, UInt32 ch) {
+    if (ch < 2 || d.length < (NSUInteger)(ch * sizeof(float))) return;
+    float *p = (float *)d.mutableBytes;
+    size_t frames = d.length / (sizeof(float) * ch);
+    if (!frames) return;
+    double e0 = 0, e1 = 0;
+    for (size_t i = 0; i < frames; i++) {
+        float a = p[i * ch], b = p[i * ch + 1];
+        e0 += (double)a * a;
+        e1 += (double)b * b;
+    }
+    const double kFloor = 1e-8 * (double)frames;   // ~ -80 dBFS average power
+    if (e0 < kFloor && e1 >= kFloor) {
+        static bool sLoggedL = false;
+        for (size_t i = 0; i < frames; i++) p[i * ch] = p[i * ch + 1];
+        if (!sLoggedL) { sLoggedL = true; ca_log("channel fix: L silent -> mirrored R"); }
+    } else if (e1 < kFloor && e0 >= kFloor) {
+        static bool sLoggedR = false;
+        for (size_t i = 0; i < frames; i++) p[i * ch + 1] = p[i * ch];
+        if (!sLoggedR) { sLoggedR = true; ca_log("channel fix: R silent -> mirrored L"); }
+    }
+}
+
 @implementation VCamPCMStream {
     double                    _rate;
     UInt32                    _ch;
@@ -281,7 +308,10 @@ extern void vcam_clog(const char *fmt, ...);
         size_t len = CMBlockBufferGetDataLength(block);
         if (len > 0) {
             NSMutableData *d = [NSMutableData dataWithLength:len];
-            if (CMBlockBufferCopyDataBytes(block, 0, len, d.mutableBytes) == noErr) result = d;
+            if (CMBlockBufferCopyDataBytes(block, 0, len, d.mutableBytes) == noErr) {
+                vcam_audio_mirror_silent_channel(d, _ch);
+                result = d;
+            }
         }
     }
     CFRelease(sb);
