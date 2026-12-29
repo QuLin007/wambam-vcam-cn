@@ -45,6 +45,23 @@
 #import "../Shared/VCamTypes.h"
 #import "../Shared/VCamPaths.h"
 #import "../Shared/VCamLicense.h"
+#include <stdio.h>
+#include <stdarg.h>
+
+// ---- debug log shared with the daemon's audio engine (audio.log) --------
+static void ca_log(const char *fmt, ...) {
+    NSString *dir = VCamLibraryDir();
+    if (dir.length == 0) return;
+    NSString *path = [dir stringByAppendingPathComponent:@"audio.log"];
+    static FILE *fp = NULL;
+    if (!fp) fp = fopen(path.fileSystemRepresentation, "a");
+    if (!fp) return;
+    fprintf(fp, "[client %.1f] ", CFAbsoluteTimeGetCurrent());
+    va_list ap; va_start(ap, fmt);
+    vfprintf(fp, fmt, ap);
+    va_end(ap);
+    fputc('\n', fp); fflush(fp);
+}
 
 // Provided by VCamClient.x
 extern void vcam_clog(const char *fmt, ...);
@@ -137,6 +154,13 @@ extern void vcam_clog(const char *fmt, ...);
     os_unfair_lock_unlock(&_lock);
     if (got < want) memset((uint8_t *)dst + got, 0, want - got);
     if (left < _cap / 2) [self schedule];
+    {
+        static int sRF = 0;
+        if (sRF < 8 || (sRF % 400) == 0)
+            ca_log("readFrames #%d want=%zu got=%zu left=%zu cap=%zu url=%s", sRF, want, got, left, _cap,
+                   _url ? "set" : "nil");
+        sRF++;
+    }
     return got > 0;
 }
 
@@ -198,12 +222,14 @@ extern void vcam_clog(const char *fmt, ...);
     if (!tracks.count) {
         _noTrack = YES;
         vcam_clog("clientaudio: %s has no audio track", _url.lastPathComponent.UTF8String ?: "?");
+        ca_log("build: NO audio track (%s)", _url.lastPathComponent.UTF8String ?: "?");
         return NO;
     }
     NSError *err = nil;
     AVAssetReader *reader = [[AVAssetReader alloc] initWithAsset:asset error:&err];
     if (!reader) {
         vcam_clog("clientaudio: reader init failed: %s", err.localizedDescription.UTF8String ?: "?");
+        ca_log("build: reader init failed: %s", err.localizedDescription.UTF8String ?: "?");
         return NO;
     }
     NSDictionary *settings = @{
@@ -219,12 +245,18 @@ extern void vcam_clog(const char *fmt, ...);
         [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:tracks.firstObject
                                                    outputSettings:settings];
     out.alwaysCopiesSampleData = NO;
-    if (![reader canAddOutput:out]) { vcam_clog("clientaudio: reader rejected format"); return NO; }
+    if (![reader canAddOutput:out]) {
+        vcam_clog("clientaudio: reader rejected format");
+        ca_log("build: rejected format rate=%.0f ch=%u", _rate, (unsigned)_ch);
+        return NO;
+    }
     [reader addOutput:out];
     if (![reader startReading]) {
         vcam_clog("clientaudio: startReading failed: %s", reader.error.localizedDescription.UTF8String ?: "?");
+        ca_log("build: startReading failed: %s", reader.error.localizedDescription.UTF8String ?: "?");
         return NO;
     }
+    ca_log("build ok rate=%.0f ch=%u", _rate, (unsigned)_ch);
     _reader = reader;
     _out    = out;
     return YES;
@@ -349,6 +381,8 @@ void vcam_client_audio_reload(void) {
             vcam_clog("clientaudio: mode=%d source=%s ownAllowed=%d", (int)mode,
                       url.lastPathComponent.UTF8String ?: "(none)",
                       atomic_load(&g_ownAllowed));
+            ca_log("reload mode=%d url=%s allowed=%d", (int)mode,
+                   url.lastPathComponent.UTF8String ?: "(none)", atomic_load(&g_ownAllowed));
         } @catch (NSException *ex) { VCAM_UNUSED(ex); }
         atomic_store(&g_resolving, false);
     });
@@ -385,6 +419,8 @@ static VCamPCMStream *vcam_audio_stream(const void *owner, double rate, UInt32 c
     needReload = (g_urlMode != curMode);
     os_unfair_lock_unlock(&g_mgrLock);
     if (created) vcam_clog("clientaudio: stream %.0fHz x%u created for owner %p", rate, (unsigned)ch, owner);
+    if (created) ca_log("stream created %.0fHz x%u owner=%p url=%s", rate, (unsigned)ch, owner,
+                        g_url ? g_url.lastPathComponent.UTF8String : "(nil)");
     if (needReload) vcam_client_audio_reload();
     return s;
 }
@@ -405,6 +441,16 @@ static BOOL vcam_audio_fill(AudioBufferList *abl, const AudioStreamBasicDescript
 
     VCamSharedState st;
     vcam_shm_read(&st);
+    {
+        static int sFillN = 0;
+        if (sFillN < 8 || (sFillN % 500) == 0)
+            ca_log("fill #%d mode=%d enabled=%d paused=%d adv=%d srcType=%d own=%d frames=%u rate=%.0f ch=%u bits=%u flags=0x%x",
+                   sFillN, (int)st.audioMode, (int)st.enabled, (int)st.paused, (int)st.advancedHooks,
+                   (int)st.sourceType, (int)atomic_load(&g_ownAllowed), (unsigned)frames,
+                   a->mSampleRate, (unsigned)a->mChannelsPerFrame, (unsigned)a->mBitsPerChannel,
+                   (unsigned)a->mFormatFlags);
+        sFillN++;
+    }
     if (!st.enabled || st.paused || !st.advancedHooks) return NO;
     if (st.perAppEnabled) {
         int own = atomic_load(&g_ownAllowed);
@@ -567,6 +613,10 @@ static OSStatus hook_AudioUnitRender(AudioUnit unit, AudioUnitRenderActionFlags 
                           (void *)unit, (int)info.kind, info.asbd.mSampleRate,
                           (unsigned)info.asbd.mChannelsPerFrame,
                           (unsigned)info.asbd.mBitsPerChannel, (unsigned)info.asbd.mFormatFlags);
+                ca_log("AudioUnitRender bus1 unit=%p kind=%d fmt=%.0fHz ch=%u bits=%u flags=0x%x",
+                       (void *)unit, (int)info.kind, info.asbd.mSampleRate,
+                       (unsigned)info.asbd.mChannelsPerFrame,
+                       (unsigned)info.asbd.mBitsPerChannel, (unsigned)info.asbd.mFormatFlags);
             }
         }
         if (info.kind == 1 && info.haveASBD) vcam_audio_fill(io, &info.asbd, frames, (const void *)unit);
