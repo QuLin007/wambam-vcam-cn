@@ -73,14 +73,24 @@ static void dm_dump_classes(const char *tag) {
 }
 
 // ---- live-room detection (main thread only) ------------------------------
+static UIWindow *dm_key_window(void) {
+    UIWindow *fallback = nil;
+    @try {
+        for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+            if (![sc isKindOfClass:UIWindowScene.class]) continue;
+            UIWindowScene *ws = (UIWindowScene *)sc;
+            for (UIWindow *cand in ws.windows) {
+                if (cand.isKeyWindow) return cand;
+                if (!fallback) fallback = cand;
+            }
+        }
+    } @catch (...) {}
+    return fallback;
+}
+
 static NSString *dm_top_vc_name(void) {
-    UIWindow *w = nil;
-    @try { w = UIApplication.sharedApplication.keyWindow; } @catch (...) {}
-    if (!w) {
-        @try {
-            for (UIWindow *cand in UIApplication.sharedApplication.windows) { if (cand.isKeyWindow) { w = cand; break; } }
-        } @catch (...) {}
-    }
+    UIWindow *w = dm_key_window();
+    if (!w) return nil;
     UIViewController *vc = w.rootViewController;
     int depth = 0;
     while (vc.presentedViewController && depth++ < 8) vc = vc.presentedViewController;
