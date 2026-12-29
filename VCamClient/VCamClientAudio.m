@@ -159,10 +159,14 @@ extern void vcam_clog(const char *fmt, ...);
         if (sRF < 8 || (sRF % 400) == 0)
             ca_log("readFrames #%d want=%zu got=%zu left=%zu cap=%zu url=%s", sRF, want, got, left, _cap,
                    _url ? "set" : "nil");
-        if (sRF < 4 && got >= 8) {
-            float *f = (float *)dst;
-            ca_log("sample check #%d got=%zu f0=%.5f f1=%.5f f2=%.5f f3=%.5f",
-                   sRF, got, (double)f[0], (double)f[1], (double)f[2], (double)f[3]);
+        if (got >= 8) {
+            static int sChk = 0;
+            if (sChk < 4) {
+                float *f = (float *)dst;
+                ca_log("sample check #%d got=%zu f0=%.5f f1=%.5f f2=%.5f f3=%.5f",
+                       sChk, got, (double)f[0], (double)f[1], (double)f[2], (double)f[3]);
+                sChk++;
+            }
         }
         sRF++;
     }
@@ -524,6 +528,16 @@ static BOOL vcam_audio_fill(AudioBufferList *abl, const AudioStreamBasicDescript
                     double scale = frac ? (double)(1u << frac) : 2147483647.0;
                     ((int32_t *)buf->mData)[idx] = (int32_t)(x * scale);
                 }
+            }
+        }
+        {
+            static int sFillWr = 0;
+            if (sFillWr < 3) {
+                int16_t *q = (int16_t *)buf->mData;
+                ca_log("filled b=%u nb=%u bufCh=%u cap=%u n=%u dsz=%u q0=%d q1=%d",
+                       b, abl->mNumberBuffers, bufCh, cap, n, buf->mDataByteSize,
+                       (int)q[0], (int)q[1]);
+                sFillWr++;
             }
         }
         if (n < cap) {                                      // tail beyond `frames`
