@@ -42,15 +42,17 @@
 // library directory) into our own Documents, which UIFileSharingEnabled makes
 // visible in the Files app -- no Filza needed.
 - (void)copyUIDProbeLog {
-    NSString *src = [VCamLibraryDir() stringByAppendingPathComponent:@"uid_probe.log"];
     NSArray<NSString *> *dirs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
     NSString *docs = dirs.firstObject;
     if (!docs) return;
     NSFileManager *fm = [NSFileManager defaultManager];
-    if (![fm fileExistsAtPath:src]) return;
-    NSString *dst = [docs stringByAppendingPathComponent:@"uid_probe.log"];
-    [fm removeItemAtPath:dst error:nil];
-    [fm copyItemAtPath:src toPath:dst error:nil];
+    for (NSString *name in @[@"uid_probe.log", @"audio.log"]) {
+        NSString *src = [VCamLibraryDir() stringByAppendingPathComponent:name];
+        if (![fm fileExistsAtPath:src]) continue;
+        NSString *dst = [docs stringByAppendingPathComponent:name];
+        [fm removeItemAtPath:dst error:nil];
+        [fm copyItemAtPath:src toPath:dst error:nil];
+    }
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application {

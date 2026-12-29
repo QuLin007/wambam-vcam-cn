@@ -27,6 +27,23 @@
 #import <AVFoundation/AVFoundation.h>
 #include <os/lock.h>
 #include <stdatomic.h>
+#include <stdio.h>
+#include <stdarg.h>
+
+// ---- debug log (audio.log in the shared library dir) --------------------
+static void vcam_audio_log(const char *fmt, ...) {
+    NSString *dir = VCamLibraryDir();
+    if (dir.length == 0) return;
+    NSString *path = [dir stringByAppendingPathComponent:@"audio.log"];
+    static FILE *fp = NULL;
+    if (!fp) fp = fopen(path.fileSystemRepresentation, "a");
+    if (!fp) return;
+    va_list ap; va_start(ap, fmt);
+    vfprintf(fp, fmt, ap);
+    va_end(ap);
+    fputc('\n', fp);
+    fflush(fp);
+}
 
 // Target fill expressed in seconds of audio; the byte cap is derived per format.
 static const double kVCamAudioRingSeconds = 0.5;
@@ -90,6 +107,7 @@ static NSInteger vcam_audio_offset_ms(void) {
 // -- Configuration --------------------------------------------------------
 - (void)configureWithSource:(VCamMediaSource *)source {
     NSURL *url = source.audioURL;   // nil for None/Microphone
+    vcam_audio_log("configure called: url=%s", url.path.UTF8String ?: "(nil)");
     dispatch_async(_q, ^{
         if ((url == nil && self->_url == nil) ||
             [url.path isEqualToString:self->_url.path]) {
@@ -103,6 +121,7 @@ static NSInteger vcam_audio_offset_ms(void) {
         self->_havePending = NO;
         os_unfair_lock_unlock(&self->_ringLock);
         VCamLogI("audio: source set to %{public}@", url.lastPathComponent ?: @"(none)");
+        vcam_audio_log("configure: url SET -> %s", url.path.UTF8String ?: "(nil)");
     });
 }
 
@@ -146,6 +165,11 @@ static NSInteger vcam_audio_offset_ms(void) {
 
     NSMutableData *pcm;
     BOOL wantFile = (mode == VCamAudioVideo || mode == VCamAudioCustom);
+    static int sReplN = 0;
+    if (sReplN < 6 || (sReplN % 200) == 0)
+        vcam_audio_log("repl #%d mode=%d muted=%d wantFile=%d need=%zu",
+                       sReplN, (int)mode, (int)muted, (int)wantFile, bytesNeeded);
+    sReplN++;
 
     if (wantFile) {
         pcm = [self takeFromRing:bytesNeeded wantASBD:asbd];   // never blocks
@@ -170,6 +194,13 @@ static NSInteger vcam_audio_offset_ms(void) {
     NSMutableData *out = [NSMutableData dataWithCapacity:bytesNeeded];
 
     os_unfair_lock_lock(&_ringLock);
+    {
+        static int sTakeN = 0;
+        if (sTakeN < 5 || (sTakeN % 300) == 0)
+            vcam_audio_log("take #%d need=%zu ring=%lu havePending=%d",
+                           sTakeN, bytesNeeded, (unsigned long)_ring.length, (int)_havePending);
+        sTakeN++;
+    }
 
     // Tell the prefetcher which format to decode into. A change clears the ring
     // so the render thread never reads bytes in a stale format.
@@ -212,6 +243,16 @@ static NSInteger vcam_audio_offset_ms(void) {
 }
 
 - (void)refill {
+    static int sRefillN = 0;
+    if (sRefillN < 5 || (sRefillN % 200) == 0) {
+        os_unfair_lock_lock(&_ringLock);
+        size_t rl = _ring.length;
+        BOOL hp = _havePending;
+        os_unfair_lock_unlock(&_ringLock);
+        vcam_audio_log("refill #%d ring=%zu cap=%zu url=%s havePending=%d",
+                       sRefillN, rl, _ringCap, _url ? _url.path.UTF8String : "(nil)", (int)hp);
+    }
+    sRefillN++;
     if (!_url) return;
 
     // Adopt the render thread's requested format if it changed.
@@ -287,12 +328,13 @@ static NSInteger vcam_audio_offset_ms(void) {
     NSArray<AVAssetTrack *> *tracks = [asset tracksWithMediaType:AVMediaTypeAudio];
     if (!tracks.count) {
         VCamLogI("audio: %{public}@ has no audio track", _url.lastPathComponent);
+        vcam_audio_log("buildReader: NO audio track (%s)", _url.path.UTF8String ?: "(nil)");
         return NO;
     }
 
     NSError *err = nil;
     AVAssetReader *reader = [[AVAssetReader alloc] initWithAsset:asset error:&err];
-    if (!reader) { VCamLogE("audio: reader init failed %{public}@", err); return NO; }
+    if (!reader) { VCamLogE("audio: reader init failed %{public}@", err); vcam_audio_log("buildReader: reader init failed %s", err.localizedDescription.UTF8String ?: "?"); return NO; }
 
     // Ask the reader for LPCM in exactly the target format, so no separate
     // conversion step is needed and the bytes drop straight into the ring.
@@ -311,6 +353,8 @@ static NSInteger vcam_audio_offset_ms(void) {
     out.alwaysCopiesSampleData = NO;
     if (![reader canAddOutput:out]) {
         VCamLogE("audio: reader rejected target LPCM format");
+        vcam_audio_log("buildReader: rejected LPCM rate=%.0f ch=%u bpf=%u",
+                       asbd->mSampleRate, asbd->mChannelsPerFrame, asbd->mBytesPerFrame);
         return NO;
     }
     [reader addOutput:out];
@@ -347,10 +391,14 @@ static NSInteger vcam_audio_offset_ms(void) {
     _loopBytesWritten = 0;
     _lastOffsetMs     = offsetMs;
 
+    vcam_audio_log("buildReader: entering startReading loopSec=%.2f startAt=%.2f offset=%ld rate=%.0f ch=%u",
+                   loopSec, startAt, (long)offsetMs, asbd->mSampleRate, asbd->mChannelsPerFrame);
     if (![reader startReading]) {
         VCamLogE("audio: startReading failed %{public}@", reader.error);
+        vcam_audio_log("buildReader: startReading FAILED %s", reader.error.localizedDescription.UTF8String ?: "?");
         return NO;
     }
+    vcam_audio_log("buildReader: startReading OK");
 
     _reader     = reader;
     _output     = out;
