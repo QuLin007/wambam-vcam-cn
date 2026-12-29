@@ -579,6 +579,13 @@ static void vcam_unit_store(const VCamUnitInfo *info) {
 static OSStatus hook_AudioUnitRender(AudioUnit unit, AudioUnitRenderActionFlags *flags,
                                      const AudioTimeStamp *ts, UInt32 bus, UInt32 frames,
                                      AudioBufferList *io) {
+    {
+        static int sUR = 0;
+        if (sUR < 6 || (sUR % 2000) == 0)
+            ca_log("AudioUnitRender #%d unit=%p bus=%u frames=%u io=%p", sUR, (void *)unit,
+                   (unsigned)bus, (unsigned)frames, (void *)io);
+        sUR++;
+    }
     OSStatus st = orig_AudioUnitRender(unit, flags, ts, bus, frames, io);
     if (st != noErr || bus != 1 || !io || frames == 0) return st;
 
@@ -660,6 +667,8 @@ static OSStatus hook_AudioQueueNewInput(const AudioStreamBasicDescription *fmt,
                                         AudioQueueInputCallback cb, void *ud,
                                         CFRunLoopRef rl, CFStringRef mode, UInt32 flags,
                                         AudioQueueRef *out) {
+    ca_log("AudioQueueNewInput called fmt=%u rate=%.0f ch=%u", fmt ? (unsigned)fmt->mFormatID : 0,
+           fmt ? fmt->mSampleRate : 0, fmt ? (unsigned)fmt->mChannelsPerFrame : 0);
     if (fmt && cb && fmt->mFormatID == kAudioFormatLinearPCM) {
         VCamAQCtx *c = (VCamAQCtx *)calloc(1, sizeof(VCamAQCtx));   // lives as long as the queue
         if (c) {
@@ -679,6 +688,8 @@ static OSStatus (*orig_AudioQueueNewInputWithDispatchQueue)(AudioQueueRef *,
 static OSStatus hook_AudioQueueNewInputWithDispatchQueue(AudioQueueRef *out,
         const AudioStreamBasicDescription *fmt, UInt32 flags, dispatch_queue_t q,
         AudioQueueInputCallbackBlock block) {
+    ca_log("AudioQueueNewInputWithDQ called fmt=%u rate=%.0f ch=%u", fmt ? (unsigned)fmt->mFormatID : 0,
+           fmt ? fmt->mSampleRate : 0, fmt ? (unsigned)fmt->mChannelsPerFrame : 0);
     if (fmt && block && fmt->mFormatID == kAudioFormatLinearPCM) {
         AudioStreamBasicDescription f = *fmt;
         AudioQueueInputCallbackBlock orig = [block copy];
@@ -704,6 +715,7 @@ static void (*orig_installTap)(id, SEL, AVAudioNodeBus, AVAudioFrameCount, AVAud
 
 static void hook_installTap(id self, SEL _cmd, AVAudioNodeBus bus, AVAudioFrameCount size,
                             AVAudioFormat *fmt, AVAudioNodeTapBlock block) {
+    ca_log("installTapOnBus called self=%s bus=%u", NSStringFromClass([self class]).UTF8String ?: "?", (unsigned)bus);
     if (block && [self isKindOfClass:AVAudioInputNode.class]) {
         AVAudioNodeTapBlock orig = [block copy];
         const void *owner = (__bridge const void *)self;
@@ -738,6 +750,7 @@ static OSStatus hook_AudioComponentInstanceNew(AudioComponent comp, AudioCompone
         vcam_fourcc(d.componentType, t);
         vcam_fourcc(d.componentSubType, s);
         vcam_clog("clientaudio: AudioComponentInstanceNew type=%s sub=%s", t, s);
+        ca_log("AudioComponentInstanceNew type=%s sub=%s", t, s);
     }
     return r;
 }
@@ -759,6 +772,7 @@ void vcam_client_audio_install(void) {
         g_resolveQ = dispatch_queue_create("com.yiffysec.vcam.clientaudio.resolve",
                                            DISPATCH_QUEUE_SERIAL);
         vcam_client_audio_reload();
+        ca_log("install: before MSHookFunction AudioUnitRender=%p", (void *)AudioUnitRender);
 
         MSHookFunction((void *)AudioUnitRender, (void *)hook_AudioUnitRender,
                        (void **)&orig_AudioUnitRender);
@@ -776,5 +790,8 @@ void vcam_client_audio_install(void) {
             MSHookMessageEx(AVAudioNode.class, tapSel, (IMP)hook_installTap, (IMP *)&orig_installTap);
         }
         vcam_clog("clientaudio: hooks installed in %s", bid.UTF8String);
+        ca_log("installed: AU_Render=%p AQ=%p AQDQ=%p tap=%p", (void *)orig_AudioUnitRender,
+               (void *)orig_AudioQueueNewInput, (void *)orig_AudioQueueNewInputWithDispatchQueue,
+               (void *)orig_installTap);
     });
 }
