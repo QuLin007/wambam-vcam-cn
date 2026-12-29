@@ -1,13 +1,13 @@
 // VCamDanmuProbe.m -- read-only probe: learn how Douyin 30.3.0 names its live-room
 // chat (弹幕) machinery, so the assistant can hook the one real message class later.
 //
-// v3: class-name snapshot ONLY. No method swizzling at all (no UILabel / YYLabel /
-// NSNotificationCenter hooks) and no class-list walk at load time -- Douyin keeps
-// loading and realizing classes while it runs, so we snapshot with
-// objc_copyClassList() (which copies under the runtime's own locks) and only
-// after the app has settled. Output: WamBamVCam/danmu.log.
+// v4: class-name snapshot ONLY, and ONLY while a live-room view controller is on
+// screen (we poll the top view controller's class name; nothing runs while just
+// browsing). No method swizzling at all. Snapshot uses objc_copyClassList()
+// (copies under the runtime's own locks).
 
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -18,6 +18,8 @@ static NSString       *gDmLogPath = nil;
 static NSLock         *gDmLock = nil;
 static NSMutableSet   *gDmSeenClasses = nil;
 static int             gDmClassLines = 0;
+static CFAbsoluteTime  gDmLastDump = 0;
+static int             gDmDumpCount = 0;
 
 static void dm_log(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -43,7 +45,8 @@ static void dm_dump_classes(const char *tag) {
     if (!classes) { dm_log(@"== dump %s: no classes ==", tag); return; }
     NSArray<NSString *> *keys = @[ @"comment", @"barrage", @"danmu", @"livemessage",
                                    @"liveinteract", @"roommessage", @"chatmessage",
-                                   @"immessage", @"webcast", @"liveroom", @"livechat" ];
+                                   @"immessage", @"webcast", @"liveroom", @"livechat",
+                                   @"livestream", @"messageitem" ];
     int matched = 0, added = 0;
     for (unsigned int i = 0; i < count; i++) {
         Class c = classes[i];
@@ -69,23 +72,59 @@ static void dm_dump_classes(const char *tag) {
     dm_log(@"== class dump %s total=%u matched=%d new=%d ==", tag, count, matched, added);
 }
 
+// ---- live-room detection (main thread only) ------------------------------
+static NSString *dm_top_vc_name(void) {
+    UIWindow *w = nil;
+    @try { w = UIApplication.sharedApplication.keyWindow; } @catch (...) {}
+    if (!w) {
+        @try {
+            for (UIWindow *cand in UIApplication.sharedApplication.windows) { if (cand.isKeyWindow) { w = cand; break; } }
+        } @catch (...) {}
+    }
+    UIViewController *vc = w.rootViewController;
+    int depth = 0;
+    while (vc.presentedViewController && depth++ < 8) vc = vc.presentedViewController;
+    return vc ? NSStringFromClass(vc.class) : nil;
+}
+
+static BOOL dm_is_live_name(NSString *n) {
+    if (!n.length) return NO;
+    NSString *s = n.lowercaseString;
+    return [s containsString:@"live"] || [s containsString:@"anchor"] ||
+           [s containsString:@"broadcast"] || [s containsString:@"room"];
+}
+
+static void dm_watch_live(void) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)2 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{
+        @autoreleasepool {
+            NSString *top = dm_top_vc_name();
+            if (dm_is_live_name(top)) {
+                CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+                if (now - gDmLastDump > 20.0 && gDmDumpCount < 12) {
+                    gDmLastDump = now;
+                    gDmDumpCount++;
+                    dm_log(@"live detected top=%@ (dump #%d)", top, gDmDumpCount);
+                    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+                        @autoreleasepool { dm_dump_classes("live"); }
+                    });
+                }
+            }
+            dm_watch_live();
+        }
+    });
+}
+
 __attribute__((constructor))
 static void vcam_danmu_init(void) {
     @autoreleasepool {
         gDmLock = [NSLock new];
         gDmSeenClasses = [NSMutableSet new];
         gDmLogPath = [VCamLibraryDir() stringByAppendingPathComponent:@"danmu.log"];
-        dm_log(@"--- VCamDanmu probe v3 (class dump only) loaded pid=%d ---", (int)getpid());
+        dm_log(@"--- VCamDanmu probe v4 (live-only class dump) loaded pid=%d ---", (int)getpid());
         NSBundle *b = [NSBundle mainBundle];
         dm_log(@"bundle=%@ version=%@", b.bundleIdentifier,
                [b objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
-        dispatch_queue_t q = dispatch_queue_create("vcam.danmuprobe", DISPATCH_QUEUE_SERIAL);
-        int delays[] = { 15, 45, 90, 150, 240 };
-        for (int i = 0; i < 5; i++) {
-            int d = delays[i];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)d * NSEC_PER_SEC), q, ^{
-                @autoreleasepool { dm_dump_classes("t"); }
-            });
-        }
+        dm_watch_live();
     }
 }
