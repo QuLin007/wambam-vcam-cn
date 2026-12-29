@@ -159,6 +159,11 @@ extern void vcam_clog(const char *fmt, ...);
         if (sRF < 8 || (sRF % 400) == 0)
             ca_log("readFrames #%d want=%zu got=%zu left=%zu cap=%zu url=%s", sRF, want, got, left, _cap,
                    _url ? "set" : "nil");
+        if (sRF < 4 && got >= 8) {
+            float *f = (float *)dst;
+            ca_log("sample check #%d got=%zu f0=%.5f f1=%.5f f2=%.5f f3=%.5f",
+                   sRF, got, (double)f[0], (double)f[1], (double)f[2], (double)f[3]);
+        }
         sRF++;
     }
     return got > 0;
