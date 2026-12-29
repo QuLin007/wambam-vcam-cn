@@ -101,19 +101,25 @@ static void dm_dump_classes(const char *tag) {
                                    @"liveinteract", @"roommessage", @"chatmessage",
                                    @"immessage", @"webcast", @"liveroom", @"livechat" ];
     for (int i = 0; i < count; i++) {
-        const char *nm = class_getName(classes[i]);
-        if (!nm) continue;
-        NSString *name = [NSString stringWithUTF8String:nm];
-        BOOL hit = NO;
-        for (NSString *k in keys) {
-            if ([name rangeOfString:k options:NSCaseInsensitiveSearch].location != NSNotFound) { hit = YES; break; }
-        }
-        if (!hit) continue;
-        matched++;
-        if ([gDmSeenClasses containsObject:name]) continue;
-        [gDmSeenClasses addObject:name];
-        added++;
-        if (gDmClassLines < 1500) { dm_log(@"class: %@", name); gDmClassLines++; }
+        Class c = classes[i];
+        if (!c) continue;
+        @try {
+            const char *nm = class_getName(c);
+            if (!nm) continue;
+            NSString *name = [NSString stringWithUTF8String:nm];
+            if (!name.length) continue;
+            BOOL hit = NO;
+            for (NSString *k in keys) {
+                if ([name rangeOfString:k options:NSCaseInsensitiveSearch].location != NSNotFound) { hit = YES; break; }
+            }
+            if (!hit) continue;
+            matched++;
+            if ([gDmSeenClasses containsObject:name]) continue;
+            [gDmSeenClasses addObject:name];
+            added++;
+            if (gDmClassLines < 1500) { dm_log(@"class: %@", name); gDmClassLines++; }
+        } @catch (...) {}
+        if ((i & 8191) == 0) [NSThread sleepForTimeInterval:0];   // yield
     }
     free(classes);
     dm_log(@"== class dump %s total=%d matched=%d new=%d ==", tag, count, matched, added);
@@ -211,8 +217,11 @@ static void vcam_danmu_init(void) {
 
         dispatch_queue_t q = dispatch_queue_create("vcam.danmuprobe", DISPATCH_QUEUE_SERIAL);
         dm_log(@"hooks: ui=%d yy=%d nc=%d", ui != nil, yy != nil, nc != nil);
-        dispatch_async(q, ^{ @autoreleasepool { dm_dump_classes("load"); } });
-        int delays[] = { 15, 45, 90, 150, 240 };
+        // Do NOT walk the class list at load: dyld is still running image
+        // initializers on the main thread and objc_getClassList can hand back a
+        // class still being installed (crash in objc_class::demangledName).
+        // Wait until launch has settled, then snapshot.
+        int delays[] = { 12, 40, 90, 150, 240 };
         for (int i = 0; i < 5; i++) {
             int d = delays[i];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)d * NSEC_PER_SEC), q, ^{
