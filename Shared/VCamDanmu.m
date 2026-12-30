@@ -372,8 +372,17 @@ static NSString *danmu_reply_for(NSString *comment) {
     }
     NSString *wss = [@"wss://webcast100-ws-web-lq.douyin.com/webcast/im/push/v2/?" stringByAppendingString:q];
     wss = [wss stringByAppendingFormat:@"&signature=%@", sig];
+    // NSURL refuses '|' (it sits in internal_ext); percent-encode it. Only the
+    // pipe appears in the query -- everything else is RFC 3986 legal.
+    wss = [wss stringByReplacingOccurrencesOfString:@"|" withString:@"%7C"];
+    NSURL *wssURL = [NSURL URLWithString:wss];
+    if (!wssURL) {
+        danmu_log(@"danmu: bad ws URL (len=%lu)", (unsigned long)wss.length);
+        [self performSelector:@selector(retryLater) withObject:nil afterDelay:10];
+        return;
+    }
 
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:wss]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:wssURL];
     req.timeoutInterval = 30;
     [req setValue:kDanmuUA forHTTPHeaderField:@"User-Agent"];
     [req setValue:[NSString stringWithFormat:@"ttwid=%@", self.ttwid ?: @""] forHTTPHeaderField:@"Cookie"];
