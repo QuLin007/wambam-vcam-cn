@@ -9,7 +9,6 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = WBFCVCamUID
 
 WBFCVCamUID_FILES = VCamUIDProbe.m \
-                    VCamDanmuProbe.m \
                     ../Shared/VCamPaths.m
 
 WBFCVCamUID_FRAMEWORKS = Foundation UIKit Security

@@ -46,7 +46,7 @@
     NSString *docs = dirs.firstObject;
     if (!docs) return;
     NSFileManager *fm = [NSFileManager defaultManager];
-    for (NSString *name in @[@"uid_probe.log", @"audio.log", @"danmu.log", @"assistant.log"]) {
+    for (NSString *name in @[@"uid_probe.log", @"audio.log", @"assistant.log"]) {
         NSString *src = [VCamLibraryDir() stringByAppendingPathComponent:name];
         if (![fm fileExistsAtPath:src]) continue;
         NSString *dst = [docs stringByAppendingPathComponent:name];
