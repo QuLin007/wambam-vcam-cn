@@ -10,6 +10,7 @@
 
 #import "VCamDanmu.h"
 #import "VCamPaths.h"
+#import "VCamConfig.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <zlib.h>
@@ -189,7 +190,42 @@ static NSString *danmu_reply_for(NSString *comment) {
 @property (nonatomic, assign) BOOL connecting;
 @property (nonatomic, strong, nullable) NSTimer *heartbeat;
 @property (nonatomic, strong, nullable) NSMutableDictionary<NSString *, NSNumber *> *lastReplyAt;
+@property (nonatomic, assign) CFAbsoluteTime lastLLMAt;
 @end
+
+static NSString *const kDefaultDanmuLLMKey = @"sk-4b51d1a008a745d8abc30f2dfd110404";
+
+static BOOL danmu_looks_like_question(NSString *s) {
+    if (!s.length) return NO;
+    NSArray<NSString *> *keys = @[ @"?", @"？", @"吗", @"多少", @"几个", @"几楼", @"几点", @"怎么",
+                                   @"什么", @"哪", @"能不能", @"可以", @"有没有", @"好吃", @"推荐",
+                                   @"停车", @"营业", @"地址", @"券", @"人均", @"贵", @"几个人", @"几个人吃" ];
+    for (NSString *k in keys) if ([s containsString:k]) return YES;
+    return NO;
+}
+
+static NSString *danmu_system_prompt(void) {
+    return @"你是海南椰子鸡（石家庄乐汇城店）直播间的小助手，帮主播在公屏回复观众提问。"
+    "只输出一句直接给观众的回复，不超过15个字，不要引号、不要解释、不要换行。"
+    "只能依据下面信息回答，绝不编造、绝不报任何价格数字（多少钱、人均、券后价都不说，遇到问价就回「看小黄车，领券更划算」）。"
+    "不知道或没写的就回「问店员」。\n"
+    "店：椰乡四季·海南椰子鸡（乐汇城店），地址石家庄中山东路乐汇城4层，营业时间10:00-21:00，"
+    "有大桌、沙发位，可停车，评分4.5，火锅人气榜第4，只有乐汇城一家店。\n"
+    "1号双人餐：三个椰子现开锅底（可免费升级鸳鸯锅：加选菌香鸡汤/五指毛桃/黄芪党参/无花果任一锅底），原味椰子鸡半只（文昌鸡），"
+    "鲜切安格斯肥牛，手工虾滑，素菜菠菜娃娃菜七彩土豆片金针菇，煲仔饭2选1（广式/招牌菌香），海南甜品小吃5选2（清补凉/斑斓咖椰吐司/木瓜椰奶冻/手工椰奶冻/雪花糍粑），"
+    "灵魂风味蘸料2份；全周可用、免预约、仅堂食。\n"
+    "2号100元代金券：除酒水饮料蘸料外全场通用，不限张数可叠加，30天内有效，随时退过期退。\n"
+    "3号工作日专享双人餐（周六日不能用）：锅底4选1，温氏散养清远鸡半只，沙葱/沙姜/椰香手切鸡都含，素菜4样，煲仔饭2选1，清补凉和雪花糍粑都含，蘸料2份。\n"
+    "4号三人餐：锅底4选2（不可重复：三个现开椰子/海南糟粕醋/冬阴功/菌香鸡汤），原味椰子鸡半只，安格斯肥牛，"
+    "潮汕鲜切牛肉4选1（吊龙/肥拼/匙柄/牛腩排），手工虾滑，素菜，煲仔饭2选1，小吃5选2，蘸料3份。\n"
+    "5号四人餐：锅底4选2（可重复），原味椰子鸡半只，安格斯肥牛，潮汕手工牛肉4选2（不可重复：吊龙/匙柄/肥拼/牛腩排），"
+    "菌香四宫格，煲仔饭2选1，小吃7选3，蘸料4份。\n"
+    "6号六人餐（仅餐前外带）：锅底4选2（可重复），椰子鸡半只，潮汕牛肉4选3（可重复），羊肚菌竹荪2选1，谷饲奶香肥牛，"
+    "素菜，菌香四宫格，煲仔饭大份2选1，小吃8选4，蘸料6份。\n"
+    "7号300元代金券：全场通用，不限张数，30天有效。\n"
+    "8号潮汕牛肉：潮汕鲜切牛肉4选1（吊龙/肥拼/匙柄/牛腩排），可叠加套餐使用。\n"
+    "人数对应：2人→1号；3人/一家三口→4号；4人→5号；6人/家庭聚会→6号；3号是工作日专享，周末不能用。";
+}
 
 @implementation VCamDanmuClient
 
@@ -476,22 +512,85 @@ static NSString *danmu_reply_for(NSString *comment) {
         }
     }
     if (content.length) {
-        NSString *reply = danmu_reply_for(content);
-        danmu_log(@"comment [%@] %@ -> %@", nick ?: @"?", content, reply ?: @"(none)");
-        if (reply.length) {
-            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-            NSNumber *prev = self.lastReplyAt[reply];
-            if (!prev || now - prev.doubleValue > 30.0) {
-                self.lastReplyAt[reply] = @(now);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [[NSNotificationCenter defaultCenter]
-                        postNotificationName:VCamDanmuSuggestionNotification
-                                      object:nil
-                                    userInfo:@{ @"text": reply, @"comment": content }];
-                });
-            }
+        BOOL question = danmu_looks_like_question(content);
+        NSString *ruleReply = danmu_reply_for(content);
+        danmu_log(@"comment [%@] %@ (q=%d rule=%@)", nick ?: @"?", content, question, ruleReply ?: @"-");
+        if (question) {
+            [self askLLMForComment:content fallback:ruleReply];
+        } else if (ruleReply.length) {
+            [self postSuggestion:ruleReply];
         }
     }
+}
+
+- (void)postSuggestion:(NSString *)reply {
+    if (!reply.length) return;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    NSNumber *prev = self.lastReplyAt[reply];
+    if (prev && now - prev.doubleValue < 25.0) return;
+    self.lastReplyAt[reply] = @(now);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter]
+            postNotificationName:VCamDanmuSuggestionNotification
+                          object:nil
+                        userInfo:@{ @"text": reply }];
+    });
+}
+
+- (BOOL)llmReplyIsSafe:(NSString *)s {
+    if (s.length == 0 || s.length > 24) return NO;
+    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
+    if ([s rangeOfCharacterFromSet:digits].location != NSNotFound) return NO;
+    if ([s containsString:@"元"] || [s containsString:@"¥"] || [s containsString:@"￥"]) return NO;
+    return YES;
+}
+
+- (void)askLLMForComment:(NSString *)comment fallback:(NSString *)fallback {
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - self.lastLLMAt < 3.0) return;
+    self.lastLLMAt = now;
+    NSString *key = [[VCamConfig shared] stringForKey:@"danmuLLMKey"];
+    if (!key.length) key = kDefaultDanmuLLMKey;
+    NSString *model = [[VCamConfig shared] stringForKey:@"danmuLLMModel"];
+    if (!model.length) model = @"deepseek-chat";
+    NSDictionary *body = @{
+        @"model": model,
+        @"temperature": @0.2,
+        @"max_tokens": @60,
+        @"messages": @[
+            @{ @"role": @"system", @"content": danmu_system_prompt() },
+            @{ @"role": @"user", @"content": comment },
+        ],
+    };
+    NSData *jd = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    if (!jd) return;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://api.deepseek.com/chat/completions"]];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = 12;
+    [req setValue:[@"Bearer " stringByAppendingString:key] forHTTPHeaderField:@"Authorization"];
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = jd;
+    __weak typeof(self) wself = self;
+    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        (void)resp;
+        NSString *out = nil;
+        if (data.length) {
+            id j = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([j isKindOfClass:NSDictionary.class]) {
+                NSArray *ch = ((NSDictionary *)j)[@"choices"];
+                if ([ch isKindOfClass:NSArray.class] && ch.count) {
+                    NSDictionary *m = ch[0][@"message"];
+                    if ([m isKindOfClass:NSDictionary.class]) out = m[@"content"];
+                }
+            }
+        }
+        out = [out stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        VCamDanmuClient *s = wself;
+        danmu_log(@"llm -> %@ (err=%@)", out ?: @"nil", err.localizedDescription ?: @"-");
+        if (!s) return;
+        if (out.length && [s llmReplyIsSafe:out]) [s postSuggestion:out];
+        else if (fallback.length) [s postSuggestion:fallback];
+    }] resume];
 }
 
 @end
