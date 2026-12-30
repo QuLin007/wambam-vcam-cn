@@ -1,10 +1,10 @@
-// VCamDanmuProbe.m -- read-only probe: learn how Douyin 30.3.0 names its live-room
-// chat (弹幕) machinery, so the assistant can hook the one real message class later.
+// VCamDanmuProbe.m -- read-only probe: list the methods of the live-room chat
+// classes discovered in the 2026-12-30 danmu.log, so the assistant knows which
+// one method to hook later.
 //
-// v4: class-name snapshot ONLY, and ONLY while a live-room view controller is on
-// screen (we poll the top view controller's class name; nothing runs while just
-// browsing). No method swizzling at all. Snapshot uses objc_copyClassList()
-// (copies under the runtime's own locks).
+// v5: fixed candidate class names (objc_getClass lookup only, NO class-list
+// walk, NO swizzling). Also logs the top view-controller class every 2s so the
+// live-room detection can be verified. Output: WamBamVCam/danmu.log.
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -16,10 +16,9 @@
 
 static NSString       *gDmLogPath = nil;
 static NSLock         *gDmLock = nil;
-static NSMutableSet   *gDmSeenClasses = nil;
-static int             gDmClassLines = 0;
-static CFAbsoluteTime  gDmLastDump = 0;
-static int             gDmDumpCount = 0;
+static int             gDmMethodsDone = 0;
+static int             gDmMethodLines = 0;
+static int             gDmVCLines = 0;
 
 static void dm_log(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -39,40 +38,63 @@ static void dm_log(NSString *fmt, ...) {
     [gDmLock unlock];
 }
 
-static void dm_dump_classes(const char *tag) {
-    unsigned int count = 0;
-    Class __unsafe_unretained *classes = (Class __unsafe_unretained *)objc_copyClassList(&count);
-    if (!classes) { dm_log(@"== dump %s: no classes ==", tag); return; }
-    NSArray<NSString *> *keys = @[ @"comment", @"barrage", @"danmu", @"livemessage",
-                                   @"liveinteract", @"roommessage", @"chatmessage",
-                                   @"immessage", @"webcast", @"liveroom", @"livechat",
-                                   @"livestream", @"messageitem" ];
-    int matched = 0, added = 0;
-    for (unsigned int i = 0; i < count; i++) {
-        Class c = classes[i];
-        if (!c) continue;
-        @try {
-            const char *nm = class_getName(c);
-            if (!nm || !*nm) continue;
-            NSString *name = [NSString stringWithUTF8String:nm];
-            if (!name.length) continue;
-            BOOL hit = NO;
-            for (NSString *k in keys) {
-                if ([name rangeOfString:k options:NSCaseInsensitiveSearch].location != NSNotFound) { hit = YES; break; }
-            }
-            if (!hit) continue;
-            matched++;
-            if ([gDmSeenClasses containsObject:name]) continue;
-            [gDmSeenClasses addObject:name];
-            added++;
-            if (gDmClassLines < 1500) { dm_log(@"class: %@", name); gDmClassLines++; }
-        } @catch (...) {}
-    }
-    free(classes);
-    dm_log(@"== class dump %s total=%u matched=%d new=%d ==", tag, count, matched, added);
+static NSArray<NSString *> *dm_candidates(void) {
+    return @[ @"IESLiveMessageProcesser", @"IESLiveMessageFilterProcesser",
+              @"IESLiveMessageExtraProcessor", @"IESLiveMessageReducer",
+              @"IESLiveMessageNodeStrategy", @"IESLiveChatMessageStrategy",
+              @"IESLiveEmojiChatMessageStrategy", @"IESLiveAudioChatMessageStrategy",
+              @"IESLiveScreenChatMessageStrategy", @"IESLiveRoomMessageStrategy",
+              @"HTSLiveMessageHandler", @"HTSLiveMessageActionCreator", @"HTSLiveCommentStore",
+              @"IESLiveCommentStructureContent", @"IESLiveCommentStructurePart",
+              @"IESLiveCommentContext", @"IESLiveCommentTextInfo",
+              @"IESLiveIMMessageDecoder", @"IESLiveIMMessageClient", @"IESLiveIMMessageChannel",
+              @"IESLiveIMRoomMessageCache", @"IESLiveIMMessagePacket",
+              @"IESLivePublicScreenHistoryCommentUIController",
+              @"IESLivePublicScreenHistoryCommentDataLoader",
+              @"IESLiveMessageListAdapterUpdater", @"IESLiveChatChannelViewModel",
+              @"AWELiveRoomMessageConfig", @"AWELiveRoomMessageContext",
+              @"IESLiveMessageInteractionDisplayModel", @"IESLiveHybridIMMessageHandler",
+              @"IESLiveRoomChannelChatMessageChannelStrategy",
+              @"IESLiveChatMessageDanmakuNodeStrategy", @"IESLiveMessageListNodeCommit",
+              @"IESLiveMessageUplinkServiceIMP", @"IESLiveChatRoomTracker",
+              @"IESLiveMessageListMonitor", @"IESLiveMessageListPinManager" ];
 }
 
-// ---- live-room detection (main thread only) ------------------------------
+static void dm_dump_methods_of(NSString *name) {
+    Class c = objc_getClass(name.UTF8String);
+    if (!c) { dm_log(@"cls %@ : missing", name); return; }
+    unsigned int n = 0;
+    Method *list = class_copyMethodList(c, &n);
+    int shown = 0;
+    if (list) {
+        for (unsigned int i = 0; i < n && gDmMethodLines < 2200; i++) {
+            const char *sn = sel_getName(method_getName(list[i]));
+            if (!sn) continue;
+            dm_log(@"  -%@ %@ %s", name, [NSString stringWithUTF8String:sn],
+                   method_getTypeEncoding(list[i]) ?: "");
+            shown++; gDmMethodLines++;
+        }
+        free(list);
+    }
+    dm_log(@"cls %@ : %u instance methods (shown %d)", name, n, shown);
+    // class methods a few
+    Class meta = object_getClass(c);
+    if (meta) {
+        unsigned int cn = 0;
+        Method *cl = class_copyMethodList(meta, &cn);
+        if (cl) {
+            for (unsigned int i = 0; i < cn && i < 20 && gDmMethodLines < 2400; i++) {
+                const char *sn = sel_getName(method_getName(cl[i]));
+                if (!sn) continue;
+                dm_log(@"  +%@ %@", name, [NSString stringWithUTF8String:sn]);
+                gDmMethodLines++;
+            }
+            free(cl);
+        }
+    }
+}
+
+// ---- top view controller (main thread only, no deprecated APIs) ----------
 static UIWindow *dm_key_window(void) {
     UIWindow *fallback = nil;
     @try {
@@ -93,34 +115,25 @@ static NSString *dm_top_vc_name(void) {
     if (!w) return nil;
     UIViewController *vc = w.rootViewController;
     int depth = 0;
-    while (vc.presentedViewController && depth++ < 8) vc = vc.presentedViewController;
-    return vc ? NSStringFromClass(vc.class) : nil;
+    NSString *last = nil;
+    while (vc && depth++ < 8) {
+        last = NSStringFromClass(vc.class);
+        if (!vc.presentedViewController) break;
+        vc = vc.presentedViewController;
+    }
+    return last;
 }
 
-static BOOL dm_is_live_name(NSString *n) {
-    if (!n.length) return NO;
-    NSString *s = n.lowercaseString;
-    return [s containsString:@"live"] || [s containsString:@"anchor"] ||
-           [s containsString:@"broadcast"] || [s containsString:@"room"];
-}
-
-static void dm_watch_live(void) {
+static void dm_watch_vc(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)2 * NSEC_PER_SEC),
                    dispatch_get_main_queue(), ^{
         @autoreleasepool {
-            NSString *top = dm_top_vc_name();
-            if (dm_is_live_name(top)) {
-                CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-                if (now - gDmLastDump > 20.0 && gDmDumpCount < 12) {
-                    gDmLastDump = now;
-                    gDmDumpCount++;
-                    dm_log(@"live detected top=%@ (dump #%d)", top, gDmDumpCount);
-                    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-                        @autoreleasepool { dm_dump_classes("live"); }
-                    });
-                }
+            if (gDmVCLines < 120) {
+                NSString *top = dm_top_vc_name();
+                dm_log(@"vc: %@", top ?: @"(nil)");
+                gDmVCLines++;
             }
-            dm_watch_live();
+            dm_watch_vc();
         }
     });
 }
@@ -129,12 +142,20 @@ __attribute__((constructor))
 static void vcam_danmu_init(void) {
     @autoreleasepool {
         gDmLock = [NSLock new];
-        gDmSeenClasses = [NSMutableSet new];
         gDmLogPath = [VCamLibraryDir() stringByAppendingPathComponent:@"danmu.log"];
-        dm_log(@"--- VCamDanmu probe v4 (live-only class dump) loaded pid=%d ---", (int)getpid());
+        dm_log(@"--- VCamDanmu probe v5 (candidate method lists) loaded pid=%d ---", (int)getpid());
         NSBundle *b = [NSBundle mainBundle];
         dm_log(@"bundle=%@ version=%@", b.bundleIdentifier,
                [b objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
-        dm_watch_live();
+        dispatch_queue_t q = dispatch_queue_create("vcam.danmuprobe", DISPATCH_QUEUE_SERIAL);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)8 * NSEC_PER_SEC), q, ^{
+            @autoreleasepool {
+                if (gDmMethodsDone) return;
+                gDmMethodsDone = 1;
+                for (NSString *name in dm_candidates()) { @try { dm_dump_methods_of(name); } @catch (...) {} }
+                dm_log(@"== method dump done lines=%d ==", gDmMethodLines);
+            }
+        });
+        dm_watch_vc();
     }
 }
