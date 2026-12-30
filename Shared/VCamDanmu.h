@@ -22,6 +22,7 @@ extern NSString *const VCamDanmuSuggestionNotification;
 - (void)stop;
 
 @property (nonatomic, readonly) BOOL running;
+@property (nonatomic, readonly, nullable) NSString *room;
 
 @end
 

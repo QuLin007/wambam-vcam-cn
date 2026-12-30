@@ -41,6 +41,10 @@ static void vcam_springboard_bootstrap(void) {
     vcam_notify_observe(kVCamNotifyConfigChanged, dispatch_get_main_queue(), ^{
         [[VCamConfig shared] reload];
         [[VCamFloatingHUD shared] refresh];
+        NSString *nr = [[VCamConfig shared] stringForKey:@"danmuRoomId"];
+        VCamDanmuClient *dc = [VCamDanmuClient shared];
+        if (nr.length && ![nr isEqualToString:dc.room ?: @""]) [dc startWithRoom:nr];
+        else if (!nr.length && dc.running) [dc stop];
     });
 
     vcam_notify_observe(kVCamNotifyToggleHUD, dispatch_get_main_queue(), ^{

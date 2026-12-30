@@ -635,8 +635,43 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
                     action:^{ [weakSelf confirmRestartDaemon]; }],
     ]]];
 
+    // ---- AI 助播 ------------------------------------------------------
+    NSString *droom = [[VCamConfig shared] stringForKey:@"danmuRoomId"];
+    [s addObject:[VCamSection
+        header:@"AI 助播"
+        footer:@"填直播间号（room_id 长数字，或抖音号）。开播后按规则把建议弹在屏幕上方，点气泡即复制。"
+          rows:@[
+        [VCamRow disclosureRow:@"直播间号"
+                         value:^NSString * { return droom.length ? droom : @"点击填写"; }
+                        action:^{ [weakSelf promptForDanmuRoom]; }],
+    ]]];
+
     self.sections = s;
     [self.tableView reloadData];
+}
+
+- (void)promptForDanmuRoom {
+    UIAlertController *a = [UIAlertController
+        alertControllerWithTitle:@"AI 助播直播间号"
+                         message:@"填直播间 room_id（长数字）或抖音号"
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        tf.placeholder = @"例如 7724732514548009738";
+        tf.text = [[VCamConfig shared] stringForKey:@"danmuRoomId"] ?: @"";
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *room = [(a.textFields.firstObject.text ?: @"")
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        [[VCamConfig shared] setObject:(room.length ? room : nil) forKey:@"danmuRoomId"];
+        [[VCamConfig shared] commit];
+        [weakSelf rebuildSections];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
 }
 
 - (void)promptForLicense {
