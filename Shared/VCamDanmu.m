@@ -247,6 +247,7 @@ static NSString *danmu_system_prompt(void) {
 
 - (void)stop {
     self.running = NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reconnectNow) object:nil];
     [self.heartbeat invalidate]; self.heartbeat = nil;
     [self.ws cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
     self.ws = nil;
@@ -449,11 +450,29 @@ static NSString *danmu_system_prompt(void) {
     [ws receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *message, NSError *error) {
         VCamDanmuClient *s = wself;
         if (!s) return;
-        if (error) { danmu_log(@"danmu: ws error %@", error.localizedDescription); return; }
+        if (error) {
+            danmu_log(@"danmu: ws error %@ (code=%ld)", error.localizedDescription, (long)error.code);
+            [s scheduleReconnect];
+            return;
+        }
         NSData *data = message.data ?: [message.string dataUsingEncoding:NSUTF8StringEncoding];
         if (data.length) { @try { [s handleFrame:data]; } @catch (...) {} }
         if (s.running && s.ws == ws) [s wsReceiveLoop];
     }];
+}
+
+- (void)scheduleReconnect {
+    if (!self.running) return;
+    [self.heartbeat invalidate]; self.heartbeat = nil;
+    self.ws = nil;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reconnectNow) object:nil];
+    [self performSelector:@selector(reconnectNow) withObject:nil afterDelay:6.0];
+}
+
+- (void)reconnectNow {
+    if (!self.running) return;
+    danmu_log(@"danmu: reconnecting room=%@", self.room ?: @"?");
+    [self startWithRoom:self.room];
 }
 
 - (void)handleFrame:(NSData *)frame {
