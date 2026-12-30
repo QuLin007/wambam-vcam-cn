@@ -291,12 +291,27 @@
 @end
 
 // =========================================================================
+//  Suggestion bubble (AI assistant suggestion, tap = copy)
+// =========================================================================
+#define VCamSuggestWindow VCAM__HUD_JOIN(VCamSuggestWindow_, VCAM_HUD_HOST)
+@interface VCamSuggestWindow : UIWindow
+@end
+@implementation VCamSuggestWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return (hit == self) ? nil : hit;
+}
+@end
+
+// =========================================================================
 //  Manager
 // =========================================================================
 @implementation VCamFloatingHUD {
     VCamHUDWindow *_window;
     BOOL           _suppressed;
     int            _sceneRetries;
+    UIWindow      *_suggestWin;
+    NSTimer       *_suggestTimer;
 }
 
 + (instancetype)shared {
@@ -392,6 +407,75 @@
 - (void)setSuppressed:(BOOL)suppressed {
     _suppressed = suppressed;
     [self applyVisibility];
+}
+
+// ---- suggestion bubble ---------------------------------------------------
+- (void)showSuggestion:(NSString *)text {
+    if (!text.length) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @try {
+            UIWindowScene *s = [self resolveScene:nil];
+            if (!s) return;
+            CGRect sb = UIScreen.mainScreen.bounds;
+            CGFloat w = MIN(sb.size.width - 32.0, 360.0);
+            CGRect frame = CGRectMake((sb.size.width - w) / 2.0, 74.0, w, 46.0);
+            if (!_suggestWin) {
+                _suggestWin = [[VCamSuggestWindow alloc] initWithWindowScene:s];
+                _suggestWin.windowLevel = UIWindowLevelAlert + 1001;
+                _suggestWin.backgroundColor = UIColor.clearColor;
+                _suggestWin.opaque = NO;
+                UIViewController *vc = [[UIViewController alloc] init];
+                vc.view.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.84];
+                vc.view.layer.cornerRadius = 12.0;
+                vc.view.layer.masksToBounds = YES;
+                UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, w - 24, 46)];
+                lbl.tag = 7001;
+                lbl.textColor = UIColor.whiteColor;
+                lbl.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+                lbl.textAlignment = NSTextAlignmentCenter;
+                lbl.adjustsFontSizeToFitWidth = YES;
+                lbl.minimumScaleFactor = 0.6;
+                [vc.view addSubview:lbl];
+                UITapGestureRecognizer *tap =
+                    [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(suggestTapped)];
+                [vc.view addGestureRecognizer:tap];
+                _suggestWin.rootViewController = vc;
+                _suggestWin.frame = frame;
+                _suggestWin.hidden = NO;
+            } else {
+                _suggestWin.frame = frame;
+            }
+            UILabel *lbl = (UILabel *)[_suggestWin viewWithTag:7001];
+            lbl.text = text;
+            [_suggestTimer invalidate];
+            __weak typeof(self) wself = self;
+            _suggestTimer = [NSTimer scheduledTimerWithTimeInterval:4.0 repeats:NO block:^(NSTimer *t) {
+                (void)t;
+                [wself hideSuggestion];
+            }];
+        } @catch (...) {}
+    });
+}
+
+- (void)suggestTapped {
+    UILabel *lbl = (UILabel *)[_suggestWin viewWithTag:7001];
+    NSString *t = lbl.text;
+    if (!t.length) return;
+    UIPasteboard.generalPasteboard.string = t;
+    lbl.text = @"已复制 ✓";
+    [_suggestTimer invalidate];
+    __weak typeof(self) wself = self;
+    _suggestTimer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:NO block:^(NSTimer *tm) {
+        (void)tm;
+        [wself hideSuggestion];
+    }];
+}
+
+- (void)hideSuggestion {
+    [_suggestTimer invalidate];
+    _suggestTimer = nil;
+    _suggestWin.hidden = YES;
+    _suggestWin = nil;
 }
 
 @end

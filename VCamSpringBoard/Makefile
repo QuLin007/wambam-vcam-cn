@@ -17,15 +17,16 @@ WBFCVCamSpring_FILES = VCamSpringBoard.x \
                        ../Shared/VCamDiagnostics.c \
                        ../Shared/VCamConfig.m \
                        ../Shared/VCamHUDBridge.m \
-                       ../Shared/VCamFloatingHUD.m
+                       ../Shared/VCamFloatingHUD.m \
+                       ../Shared/VCamDanmu.m
 
-WBFCVCamSpring_FRAMEWORKS = UIKit Foundation CoreGraphics
+WBFCVCamSpring_FRAMEWORKS = UIKit Foundation CoreGraphics JavaScriptCore
 
 WBFCVCamSpring_CFLAGS  = -fobjc-arc \
                          -I$(THEOS_PROJECT_DIR)/../Shared \
                          -DVCAM_HUD_HOST=SB \
                          -Wno-deprecated-declarations
 
-WBFCVCamSpring_LDFLAGS = -undefined dynamic_lookup
+WBFCVCamSpring_LDFLAGS = -undefined dynamic_lookup -lz
 
 include $(THEOS_MAKE_PATH)/tweak.mk

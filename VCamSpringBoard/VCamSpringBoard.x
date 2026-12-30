@@ -16,6 +16,8 @@
 
 #import "../Shared/VCamSharedState.h"
 #import "../Shared/VCamConfig.h"
+#import "../Shared/VCamPaths.h"
+#import "../Shared/VCamDanmu.h"
 #import "../Shared/VCamHUDBridge.h"
 #import "../Shared/VCamFloatingHUD.h"
 #import "../Shared/VCamTypes.h"
@@ -59,6 +61,26 @@ static void vcam_springboard_bootstrap(void) {
         [[VCamHUDBridge shared] stampHeartbeat];
     });
     dispatch_resume(gHeartbeatTimer);
+
+    // AI assistant suggestion bubble: danmaku is fetched in THIS process
+    // (never inside Douyin). Room comes from config key danmuRoomId or the
+    // file $VCamLibraryDir/danmu_room.txt.
+    [[NSNotificationCenter defaultCenter] addObserverForName:VCamDanmuSuggestionNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+        id t = note.userInfo[@"text"];
+        if ([t isKindOfClass:NSString.class] && [t length]) {
+            [[VCamFloatingHUD shared] showSuggestion:(NSString *)t];
+        }
+    }];
+    NSString *droom = [[VCamConfig shared] stringForKey:@"danmuRoomId"];
+    if (!droom.length) {
+        NSString *dp = [VCamLibraryDir() stringByAppendingPathComponent:@"danmu_room.txt"];
+        droom = [NSString stringWithContentsOfFile:dp encoding:NSUTF8StringEncoding error:nil];
+        droom = [droom stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    }
+    if (droom.length) [[VCamDanmuClient shared] startWithRoom:droom];
 
     VCamSharedState st;
     vcam_shm_read(&st);

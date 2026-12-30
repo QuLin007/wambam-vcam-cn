@@ -52,6 +52,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// App switcher / lock screen want the pill hidden without destroying it.
 - (void)setSuppressed:(BOOL)suppressed;
 
+/// Show a one-line suggestion bubble near the top; tap = copy to pasteboard.
+/// Main thread only. Auto-hides.
+- (void)showSuggestion:(NSString *)text;
+
 /// YES once a window exists (whether or not it is currently visible).
 @property (nonatomic, readonly) BOOL isPresented;
 
