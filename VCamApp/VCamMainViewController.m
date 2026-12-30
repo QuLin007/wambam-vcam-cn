@@ -644,6 +644,18 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
         [VCamRow disclosureRow:@"直播间号"
                          value:^NSString * { return droom.length ? droom : @"点击填写"; }
                         action:^{ [weakSelf promptForDanmuRoom]; }],
+        [VCamRow disclosureRow:@"API Key"
+                         value:^NSString * {
+            NSString *k = [[VCamConfig shared] stringForKey:@"danmuLLMKey"];
+            return k.length ? @"已填（点此修改）" : @"默认";
+        }
+                        action:^{ [weakSelf promptForDanmuLLMKey]; }],
+        [VCamRow disclosureRow:@"模型"
+                         value:^NSString * {
+            NSString *m = [[VCamConfig shared] stringForKey:@"danmuLLMModel"];
+            return m.length ? m : @"deepseek-chat";
+        }
+                        action:^{ [weakSelf promptForDanmuModel]; }],
     ]]];
 
     self.sections = s;
@@ -668,6 +680,52 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
         NSString *room = [(a.textFields.firstObject.text ?: @"")
             stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         [[VCamConfig shared] setObject:(room.length ? room : nil) forKey:@"danmuRoomId"];
+        [[VCamConfig shared] commit];
+        [weakSelf rebuildSections];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)promptForDanmuLLMKey {
+    UIAlertController *a = [UIAlertController
+        alertControllerWithTitle:@"AI API Key"
+                         message:@"DeepSeek API Key；留空用默认"
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        tf.placeholder = @"sk-...";
+        tf.text = [[VCamConfig shared] stringForKey:@"danmuLLMKey"] ?: @"";
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *k = [(a.textFields.firstObject.text ?: @"")
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        [[VCamConfig shared] setObject:(k.length ? k : nil) forKey:@"danmuLLMKey"];
+        [[VCamConfig shared] commit];
+        [weakSelf rebuildSections];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)promptForDanmuModel {
+    UIAlertController *a = [UIAlertController
+        alertControllerWithTitle:@"AI 模型"
+                         message:@"默认 deepseek-chat"
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        tf.placeholder = @"deepseek-chat";
+        tf.text = [[VCamConfig shared] stringForKey:@"danmuLLMModel"] ?: @"";
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *m = [(a.textFields.firstObject.text ?: @"")
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        [[VCamConfig shared] setObject:(m.length ? m : nil) forKey:@"danmuLLMModel"];
         [[VCamConfig shared] commit];
         [weakSelf rebuildSections];
     }]];
