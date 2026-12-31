@@ -205,6 +205,10 @@ static BOOL danmu_looks_like_question(NSString *s) {
 }
 
 static NSString *danmu_system_prompt(void) {
+    NSString *custom = [[VCamConfig shared] stringForKey:@"danmuShopPrompt"];
+    if (custom.length) {
+        return [custom stringByAppendingString:@"\n只输出一句直接给观众的回复，不超过15个字，不要引号、不要解释、不要换行。绝不报任何价格数字（问价就回「看小黄车，领券更划算」），没写到的就回「问店员」。"];
+    }
     return @"你是海南椰子鸡（石家庄乐汇城店）直播间的小助手，帮主播在公屏回复观众提问。"
     "只输出一句直接给观众的回复，不超过15个字，不要引号、不要解释、不要换行。"
     "只能依据下面信息回答，绝不编造、绝不报任何价格数字（多少钱、人均、券后价都不说，遇到问价就回「看小黄车，领券更划算」）。"
@@ -532,7 +536,8 @@ static NSString *danmu_system_prompt(void) {
     }
     if (content.length) {
         BOOL question = danmu_looks_like_question(content);
-        NSString *ruleReply = danmu_reply_for(content);
+        NSString *customP = [[VCamConfig shared] stringForKey:@"danmuShopPrompt"];
+        NSString *ruleReply = customP.length ? nil : danmu_reply_for(content);
         danmu_log(@"comment [%@] %@ (q=%d rule=%@)", nick ?: @"?", content, question, ruleReply ?: @"-");
         if (question) {
             [self askLLMForComment:content fallback:ruleReply];

@@ -3,6 +3,7 @@
 #import "VCamPerAppViewController.h"
 #import "VCamDiagnosticsViewController.h"
 #import "VCamPreviewViewController.h"
+#import "VCamPromptViewController.h"
 #import "../Shared/VCamDiagnostics.h"
 #import "../Shared/VCamConfig.h"
 #import "../Shared/VCamHUDBridge.h"
@@ -644,6 +645,14 @@ typedef NS_ENUM(NSInteger, VCamRowKind) {
         [VCamRow disclosureRow:@"直播间号"
                          value:^NSString * { return droom.length ? droom : @"点击填写"; }
                         action:^{ [weakSelf promptForDanmuRoom]; }],
+        [VCamRow disclosureRow:@"店铺资料"
+                         value:^NSString * {
+            NSString *p = [[VCamConfig shared] stringForKey:@"danmuShopPrompt"];
+            return p.length ? @"已自定义（点此编辑）" : @"默认（椰子鸡）";
+        }
+                        action:^{
+            [weakSelf.navigationController pushViewController:[VCamPromptViewController new] animated:YES];
+        }],
         [VCamRow disclosureRow:@"API Key"
                          value:^NSString * {
             NSString *k = [[VCamConfig shared] stringForKey:@"danmuLLMKey"];
