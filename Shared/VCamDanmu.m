@@ -563,9 +563,13 @@ static NSString *danmu_system_prompt(void) {
 
 - (BOOL)llmReplyIsSafe:(NSString *)s {
     if (s.length == 0 || s.length > 24) return NO;
-    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
-    if ([s rangeOfCharacterFromSet:digits].location != NSNotFound) return NO;
+    // 允许「4号」「5号」这种序号，但价格样式（数字+元/块/折/毛、¥）直接拒掉。
     if ([s containsString:@"元"] || [s containsString:@"¥"] || [s containsString:@"￥"]) return NO;
+    static NSRegularExpression *priceRE = nil;
+    if (!priceRE) {
+        priceRE = [NSRegularExpression regularExpressionWithPattern:@"[0-9一二三四五六七八九十百千]+\\s*(块|毛|折|元)" options:0 error:nil];
+    }
+    if ([priceRE firstMatchInString:s options:0 range:NSMakeRange(0, s.length)]) return NO;
     return YES;
 }
 
