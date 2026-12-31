@@ -1,5 +1,5 @@
 #import "VCamPromptViewController.h"
-#import "VCamConfig.h"
+#import "../Shared/VCamConfig.h"
 
 @implementation VCamPromptViewController {
     UITextView *_tv;
