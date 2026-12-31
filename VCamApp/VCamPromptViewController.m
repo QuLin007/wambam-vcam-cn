@@ -19,7 +19,7 @@
     [NSLayoutConstraint activateConstraints:@[
         [_tv.topAnchor constraintEqualToAnchor:g.topAnchor],
         [_tv.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
-        [_tv.trailingAnchor constraintEqualTo:g.trailingAnchor],
+        [_tv.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
         [_tv.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
     ]];
     self.navigationItem.rightBarButtonItem =
